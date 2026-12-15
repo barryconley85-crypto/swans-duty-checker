@@ -17,6 +17,8 @@ export type AllocationVehicle = { id: string; capacity: number | null };
 export type AutoAllocationInput = {
   jobs: AllocationJob[];
   drivers: string[];
+  /** Drivers available for additional work; protected contract drivers are still retained for their fixed duties. */
+  availableDrivers?: string[];
   vehicles: AllocationVehicle[];
   depot: string;
   /** Keys are normalised "from|to" labels. Values are driving minutes. */
@@ -172,7 +174,8 @@ export function autoAllocate(input: AutoAllocationInput): AutoAllocationResult {
     const expanded: State[] = [];
     const rejectionReasons: string[] = [];
     for (const state of beam) {
-      const candidateDrivers = job.protected ? drivers.filter(d => normalise(d) === normalise(job.currentDriver ?? "")) : drivers;
+      const floatingDrivers = input.availableDrivers ? [...new Set(input.availableDrivers.map(x => x.trim()).filter(Boolean))] : drivers;
+      const candidateDrivers = job.protected ? drivers.filter(d => normalise(d) === normalise(job.currentDriver ?? "")) : floatingDrivers;
       const candidateVehicles = job.protected ? vehicles.filter(v => normalise(v.id) === normalise(job.currentVehicle ?? "")) : vehicles;
       if (job.protected && (!candidateDrivers.length || !candidateVehicles.length)) rejectionReasons.push(`Protected contract ${job.id} has no complete matching driver/vehicle in the available resource pool.`);
       for (const driver of candidateDrivers) {
