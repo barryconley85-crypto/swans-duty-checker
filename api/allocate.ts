@@ -46,21 +46,16 @@ export default async function handler(req: any, res: any) {
     // Only protect a service key when it resolves to exactly one master record. Multi-unit keys (for example two Altrincham vehicles) must never pick an arbitrary row.
     const protectedByKey = new Map([...contractsByKey.entries()].filter(([, matches]) => matches.length === 1).map(([key, matches]) => [key, matches[0]]));
 
+    // Never use names or registrations from imported QA/test duties as allocation resources.
+    // Only the maintained driver master and active fleet master are trusted sources.
     const drivers = [...new Set([
       ...(driverMaster ?? []).map((d: any) => String(d.name ?? "").trim()),
-      ...duties.map((d: any) => String(d.driver_name ?? "").trim()),
       ...(masterContracts ?? []).filter((c: any) => c.active && c.protected).map((c: any) => String(c.regular_driver ?? "").trim())
     ].filter((v: string) => v && v.toUpperCase() !== "ON HIRE"))];
     const vehicleMap = new Map<string, number | null>();
-    for (const d of duties) {
-      const id = String(d.vehicle_id ?? "").trim();
-      if (!id || id.toUpperCase() === "ON HIRE") continue;
-      const capacity = Number.isFinite(Number(d.vehicle_capacity)) && d.vehicle_capacity != null ? Number(d.vehicle_capacity) : null;
-      if (!vehicleMap.has(id) || (vehicleMap.get(id) == null && capacity != null)) vehicleMap.set(id, capacity);
-    }
     for (const vehicle of fleet ?? []) {
       const id = String(vehicle.registration ?? "").trim();
-      if (id && (!vehicleMap.has(id) || vehicleMap.get(id) == null)) vehicleMap.set(id, vehicle.capacity == null ? null : Number(vehicle.capacity));
+      if (id) vehicleMap.set(id, vehicle.capacity == null ? null : Number(vehicle.capacity));
     }
     for (const contract of masterContracts ?? []) {
       const id = String(contract.regular_vehicle ?? "").trim();
