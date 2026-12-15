@@ -4,7 +4,6 @@ import { fixedContracts } from "../src/lib/allocationTestData.js";
 import { routeMatrix } from "./routes.js";
 
 const depot = "Swans Travel, Broadgate, Chadderton, OL9 9XA";
-const norm = (v: unknown) => String(v ?? "").toLowerCase().replace(/[^a-z0-9]/g, "");
 const parseCsv = (text:string) => {
  const rows:string[][]=[]; let row:string[]=[], cell="", quoted=false;
  for(let i=0;i<text.length;i++){const ch=text[i];if(ch==='"'){if(quoted&&text[i+1]==='"'){cell+='"';i++;}else quoted=!quoted;}else if(ch===","&&!quoted){row.push(cell);cell="";}else if((ch==="\n"||ch==="\r")&&!quoted){if(ch==="\r"&&text[i+1]==="\n")i++;row.push(cell);cell="";if(row.some(v=>v.trim()))rows.push(row);row=[];}else cell+=ch;}
@@ -88,7 +87,7 @@ export default async function handler(req:any,res:any){
    sourceRows:rows.length,datedRows:dated.length,excludedRows:removed.length,fixedContractRows:fixedRows.length,
    candidateJobs:jobs.length,availableVehicles:vehicles.length,
    exclusions:removed.map((r:any)=>({booking:r.bookingid,origin:r.pickuppoint,destination:r.destination,company:r.company,reason:"Cleaning or named subcontracted work excluded"})),
-   fixedRows:fixedRows.map((r:any)=>({booking:r.bookingid,origin:r.pickuppoint,destination:r.destination,company:r.company,matchedDriver:fixedContractForRow(r)?.driver??null,matchedVehicle:fixedContractForRow(r)?.vehicle??null,reason:fixedContractForRow(r)?"Protected fixed commitment, reserved only for this actual journey window":"Regular-route row needs manual pairing confirmation"})),
+   fixedRows:fixedRows.map((r:any)=>({booking:r.bookingid,origin:r.pickuppoint,destination:r.destination,company:r.company,matchedVehicle:fixedContractForRow(r)?.vehicle??null,reason:fixedContractForRow(r)?"Protected fixed commitment, reserved only for this actual journey window":"Regular-route row needs manual pairing confirmation"})),
    unmatchedFixedRows:unmatchedFixedRows.length,
    protectedContracts:protectedJobs.map((j:any)=>({contract:j.id,vehicle:j.currentVehicle,start:j.pickupTime,finish:j.endTime,protected:true})),
    assignments,
