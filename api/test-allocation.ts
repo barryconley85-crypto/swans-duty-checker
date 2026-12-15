@@ -1,6 +1,6 @@
 import { createClient } from "@supabase/supabase-js";
 import { autoAllocateVehicles } from "../src/lib/autoAllocation.js";
-import { testAvailability, fixedContracts } from "../src/lib/allocationTestData.js";
+import { fixedContracts } from "../src/lib/allocationTestData.js";
 import { routeMatrix } from "./routes.js";
 
 const depot = "Swans Travel, Broadgate, Chadderton, OL9 9XA";
