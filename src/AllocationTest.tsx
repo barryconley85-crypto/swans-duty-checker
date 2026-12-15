@@ -12,10 +12,19 @@ export default function AllocationTest(){
  const run=async(file?:File)=>{
   setBusy(true);setError("");setResult(null);
   try{
-   const dr=await fetch("/api/duties?ts="+Date.now(),{cache:"no-store"});
-   const data=await dr.json();
-   if(!dr.ok||!data.importId)throw new Error("No Daily Orders import found. Import Daily Orders Mon 09-11-2026.csv on the Duty Overview page first.");
-   const r=await fetch("/api/test-allocation",{method:"POST",headers:{"Content-Type":"application/json"},cache:"no-store",body:JSON.stringify({importId:data.importId})});
+   let importId:string;
+   if(file){
+    const form=new FormData();form.append("file",file);
+    const imported=await fetch("/api/import",{method:"POST",body:form});
+    const importedData=await imported.json();if(!imported.ok||!importedData.importId)throw new Error(importedData.error||"Daily Orders import failed");
+    importId=importedData.importId;
+   } else {
+    const dr=await fetch("/api/duties?ts="+Date.now(),{cache:"no-store"});
+    const data=await dr.json();
+    if(!dr.ok||!data.importId)throw new Error("Choose the Daily Orders CSV to run this test.");
+    importId=data.importId;
+   }
+   const r=await fetch("/api/test-allocation",{method:"POST",headers:{"Content-Type":"application/json"},cache:"no-store",body:JSON.stringify({importId})});
    const j=await r.json();if(!r.ok)throw new Error(j.error||"Allocation run failed");
    setResult(j);
   }catch(e){setError(e instanceof Error?e.message:"Allocation run failed")}finally{setBusy(false)}
