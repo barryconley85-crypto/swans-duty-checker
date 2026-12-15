@@ -42,7 +42,7 @@ export default async function handler(req:any,res:any){
   const fixedRows=remaining.filter(isFixed), candidates=remaining.filter(r=>!isFixed(r));
   const fixedDrivers=new Set(fixedContracts.map(c=>norm(c.driver)));
   const fixedVehicles=new Set(fixedContracts.map(c=>norm(c.vehicle)));
-  const aliases:Record<string,string>={"matthholian":"Matthew Holian","matthewholian":"Matthew Holian","jonclinton":"Jonathan Clinton","johnmacdonald":"John Macdonald","steverichardson":"Stephen Richardson","chrisdronsfield":"Christopher Dronsfield","premyslawshamwedkowski":"Przemyslaw Wedkowski","mufcillingworth":"John Illingworth"};
+  const aliases:Record<string,string>={"mattholian":"Matthew Holian","matthewholian":"Matthew Holian","jonclinton":"Jonathan Clinton","johnmacdonald":"John Macdonald","steverichardson":"Stephen Richardson","chrisdronsfield":"Christopher Dronsfield","premyslawshamwedkowski":"Przemyslaw Wedkowski","mufcillingworth":"John Illingworth"};
   const drivers=[...new Set(testAvailability.filter(x=>x.status==="AVAILABLE").map(x=>aliases[norm(x.driver)]??x.driver).filter(x=>!fixedDrivers.has(norm(x))))];
   const vehicles=(fleet??[]).filter(v=>!fixedVehicles.has(norm(v.registration))).map(v=>({id:String(v.registration),capacity:v.capacity==null?null:Number(v.capacity)}));
   const jobs=candidates.map((r:any,i:number)=>({
