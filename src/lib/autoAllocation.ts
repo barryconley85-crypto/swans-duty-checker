@@ -19,6 +19,7 @@ export type AutoAllocationInput = {
   depot: string;
   /** Keys are normalised "from|to" labels. Values are driving minutes. */
   travelMinutes: Record<string, number>;
+  travelDistanceKm?: Record<string, number>;
   maxDriverShiftMinutes?: number;
   beamWidth?: number;
   changePenalty?: number;
@@ -29,6 +30,7 @@ export type ProposedAssignment = {
   driver: string;
   vehicle: string;
   estimatedDeadheadMinutes: number;
+  estimatedDeadheadKm: number | null;
   explanation: string[];
 };
 
@@ -38,6 +40,7 @@ export type AutoAllocationResult = {
   assignments: ProposedAssignment[];
   unallocated: AllocationRejection[];
   totalDeadheadMinutes: number;
+  totalDeadheadKm: number;
   changedDriverCount: number;
   changedVehicleCount: number;
   complete: boolean;
@@ -51,6 +54,7 @@ type State = {
   vehicleLast: Map<string, PlacedJob>;
   driverFirstStart: Map<string, number>;
   deadhead: number;
+  deadheadKm: number;
   changes: number;
   unallocated: AllocationRejection[];
 };
@@ -69,6 +73,10 @@ const getTravel = (input: AutoAllocationInput, from: string, to: string) => {
   const value = input.travelMinutes[routeKey(from, to)];
   return Number.isFinite(value) && value >= 0 ? value : null;
 };
+const getDistance = (input: AutoAllocationInput, from: string, to: string) => {
+  const value = input.travelDistanceKm?.[routeKey(from, to)];
+  return Number.isFinite(value) && value >= 0 ? value : null;
+};
 const forwardSpan = (start: number, end: number) => end >= start ? end - start : end + 1440 - start;
 const cloneState = (state: State): State => ({
   assignments: [...state.assignments],
@@ -76,6 +84,7 @@ const cloneState = (state: State): State => ({
   vehicleLast: new Map(state.vehicleLast),
   driverFirstStart: new Map(state.driverFirstStart),
   deadhead: state.deadhead,
+  deadheadKm: state.deadheadKm,
   changes: state.changes,
   unallocated: [...state.unallocated]
 });
@@ -161,7 +170,7 @@ export function autoAllocate(input: AutoAllocationInput): AutoAllocationResult {
 
   let beam: State[] = [{
     assignments: [], driverLast: new Map(), vehicleLast: new Map(), driverFirstStart: new Map(),
-    deadhead: 0, changes: 0, unallocated: [...invalid]
+    deadhead: 0, deadheadKm: 0, changes: 0, unallocated: [...invalid]
   }];
   const width = Math.max(1, input.beamWidth ?? 30);
   const changePenalty = input.changePenalty ?? 20;
@@ -188,6 +197,7 @@ export function autoAllocate(input: AutoAllocationInput): AutoAllocationResult {
             jobId: job.id, driver, vehicle: vehicle.id,
             // Dead mileage/time is a vehicle movement. The driver and coach travel together, so do not count the same reposition twice.
             estimatedDeadheadMinutes: vehicleCheck.deadhead,
+            estimatedDeadheadKm: getDistance(input, state.vehicleLast.get(vehicleKey)?.destination ?? input.depot, job.origin),
             explanation: [
               `Driver reposition: ${driverCheck.deadhead} min from ${state.driverLast.get(driverKey)?.destination ?? input.depot} to ${job.origin}`,
               `Vehicle reposition: ${vehicleCheck.deadhead} min from ${state.vehicleLast.get(vehicleKey)?.destination ?? input.depot} to ${job.origin}`,
@@ -198,6 +208,7 @@ export function autoAllocate(input: AutoAllocationInput): AutoAllocationResult {
           next.vehicleLast.set(vehicleKey, job);
           if (!next.driverFirstStart.has(driverKey)) next.driverFirstStart.set(driverKey, job.shiftStart);
           next.deadhead += vehicleCheck.deadhead;
+          next.deadheadKm += getDistance(input, state.vehicleLast.get(vehicleKey)?.destination ?? input.depot, job.origin) ?? 0;
           next.changes += changes;
           expanded.push(next);
         }
@@ -207,8 +218,8 @@ export function autoAllocate(input: AutoAllocationInput): AutoAllocationResult {
       expanded.push(skipped);
     }
     expanded.sort((a, b) =>
-      (a.unallocated.length * 100000 + a.deadhead + a.changes * changePenalty) -
-      (b.unallocated.length * 100000 + b.deadhead + b.changes * changePenalty)
+      (a.unallocated.length * 100000 + a.deadheadKm * 10 + a.deadhead + a.changes * changePenalty) -
+      (b.unallocated.length * 100000 + b.deadheadKm * 10 + b.deadhead + b.changes * changePenalty)
     );
     const unique = new Set<string>();
     beam = expanded.filter(s => {
@@ -219,7 +230,7 @@ export function autoAllocate(input: AutoAllocationInput): AutoAllocationResult {
     }).slice(0, width);
   }
 
-  const best = beam[0] ?? { assignments: [], driverLast: new Map(), vehicleLast: new Map(), driverFirstStart: new Map(), deadhead: 0, changes: 0, unallocated: invalid };
+  const best = beam[0] ?? { assignments: [], driverLast: new Map(), vehicleLast: new Map(), driverFirstStart: new Map(), deadhead: 0, deadheadKm: 0, changes: 0, unallocated: invalid };
   const changedDriverCount = best.assignments.filter(a => {
     const job = input.jobs.find(j => j.id === a.jobId);
     return Boolean(job?.currentDriver && normalise(job.currentDriver) !== normalise(a.driver));
@@ -235,6 +246,7 @@ export function autoAllocate(input: AutoAllocationInput): AutoAllocationResult {
     assignments: best.assignments,
     unallocated: best.unallocated,
     totalDeadheadMinutes: best.deadhead,
+    totalDeadheadKm: Number(best.deadheadKm.toFixed(2)),
     changedDriverCount,
     changedVehicleCount,
     complete: best.unallocated.length === 0 && best.assignments.length === input.jobs.length,
