@@ -57,6 +57,9 @@ export default async function handler(req:any,res:any){
   const result=autoAllocate({depot,drivers,vehicles,travelMinutes:matrix.travelMinutes,maxDriverShiftMinutes:900,beamWidth:80,
    jobs});
   const detailById=new Map(jobs.map((j:any,i:number)=>[j.id,{...j,company:candidates[i].company,clientReference:candidates[i].clientreference1,vehicleType:candidates[i].vehicletype}]));
+  const dutyById=new Map(jobs.map((d:any)=>[String(d.id),d]));
+  const assignments=result.assignments.map((a:any)=>{const d:any=dutyById.get(a.jobId);return {...a,bookingReference:d?.booking_id??d?.client_reference1??a.jobId,origin:d?.origin??"",destination:d?.destination??"",pickupTime:d?.pickup_time??d?.start_time??"",passengers:d?.seats??null};});
+  const unallocated=result.unallocated.map((x:any)=>{const d:any=dutyById.get(x.jobId);return {...x,bookingReference:d?.booking_id??d?.client_reference1??x.jobId,origin:d?.origin??"",destination:d?.destination??"",pickupTime:d?.pickup_time??d?.start_time??"",passengers:d?.seats??null};});
   return res.json({
    mode:"TEST_DAY_PROPOSAL_ONLY",testDate:"2026-11-09",sourceFilename:imp.filename,
    sourceRows:rows.length,datedRows:dated.length,excludedRows:removed.length,fixedContractRows:fixedRows.length,
