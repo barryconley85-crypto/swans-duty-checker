@@ -22,8 +22,10 @@ export default async function handler(req: any, res: any) {
     if (masterError) throw masterError;
     const { data: masterContracts, error: contractsError } = await db.from("master_contracts").select("service_code,service_name,service_key,regular_driver,regular_vehicle,start_area,start_location,finish_area,finish_location,active,protected");
     if (contractsError) throw contractsError;
-    const { data: fleet, error: fleetError } = await db.from("vehicles").select("registration,capacity,active").eq("active", true);
+    const { data: fleet, error: fleetError } = await db.from("vehicles").select("registration,capacity,active,depot").eq("active", true).eq("depot", "Swans");
     if (fleetError) throw fleetError;
+    const { data: driverMaster, error: driverError } = await db.from("drivers").select("name,depot,active,allocation_eligible").eq("active", true).eq("allocation_eligible", true).in("depot", ["Swans", "Travelmaster", "Alderly Park"]);
+    if (driverError) throw driverError;
     const masterPostcodes: Record<string, string> = {};
     for (const row of routeMaster ?? []) if (row.alias && row.postcode) masterPostcodes[row.alias] = row.postcode;
     const postcodeFrom = (value: unknown) => String(value ?? "").match(/\b([A-Z]{1,2}\d[A-Z\d]?\s*\d[A-Z]{2})\b/i)?.[1]?.replace(/\s+/g, " ").toUpperCase();
@@ -39,9 +41,13 @@ export default async function handler(req: any, res: any) {
         if (contract.finish_area) masterPostcodes[contract.finish_area] = finishPostcode;
       }
     }
-    const protectedByKey = new Map((masterContracts ?? []).filter((c: any) => c.active && c.protected && c.service_key).map((c: any) => [c.service_key, c]));
+    const contractsByKey = new Map<string, any[]>();
+    for (const contract of masterContracts ?? []) if (contract.active && contract.protected && contract.service_key) contractsByKey.set(contract.service_key, [...(contractsByKey.get(contract.service_key) ?? []), contract]);
+    // Only protect a service key when it resolves to exactly one master record. Multi-unit keys (for example two Altrincham vehicles) must never pick an arbitrary row.
+    const protectedByKey = new Map([...contractsByKey.entries()].filter(([, matches]) => matches.length === 1).map(([key, matches]) => [key, matches[0]]));
 
     const drivers = [...new Set([
+      ...(driverMaster ?? []).map((d: any) => String(d.name ?? "").trim()),
       ...duties.map((d: any) => String(d.driver_name ?? "").trim()),
       ...(masterContracts ?? []).filter((c: any) => c.active && c.protected).map((c: any) => String(c.regular_driver ?? "").trim())
     ].filter((v: string) => v && v.toUpperCase() !== "ON HIRE"))];
