@@ -82,7 +82,6 @@ export default async function handler(req:any,res:any){
   const result=autoAllocate({depot,drivers,vehicles,travelMinutes:matrix.travelMinutes,maxDriverShiftMinutes:900,beamWidth:80,
    jobs});
   const sourceById=new Map<string,any>(); floatingJobs.forEach((j:any,i:number)=>sourceById.set(j.id,candidates[i])); protectedJobs.forEach((j:any)=>sourceById.set(j.id,fixedRows.find((r:any)=>String(r.bookingid||"NO-BOOKING")+"#FIXED#"+(fixedRows.indexOf(r)+1)===j.id)));
-  const dutyById=new Map(jobs.map((d:any)=>[String(d.id),d]));
   const assignments=result.assignments.map((a:any)=>{const d:any=sourceById.get(a.jobId);return {...a,bookingReference:d?.bookingid??d?.clientreference1??a.jobId,origin:d?.pickuppoint??"",destination:d?.destination??"",pickupTime:clock(d?.pickupdatetime)||clock(d?.startdatetime)||"",passengers:Number(d?.seats)||null};});
   const unallocated=result.unallocated.map((x:any)=>{const d:any=sourceById.get(x.jobId);return {...x,bookingReference:d?.bookingid??d?.clientreference1??x.jobId,origin:d?.pickuppoint??"",destination:d?.destination??"",pickupTime:clock(d?.pickupdatetime)||clock(d?.startdatetime)||"",passengers:Number(d?.seats)||null};});
   return res.json({
@@ -90,10 +89,11 @@ export default async function handler(req:any,res:any){
    sourceRows:rows.length,datedRows:dated.length,excludedRows:removed.length,fixedContractRows:fixedRows.length,
    candidateJobs:jobs.length,availableDrivers:drivers.length,availableVehicles:vehicles.length,
    exclusions:removed.map((r:any)=>({booking:r.bookingid,origin:r.pickuppoint,destination:r.destination,company:r.company,reason:"Cleaning or named subcontracted work excluded"})),
-   fixedRows:fixedRows.map((r:any)=>({booking:r.bookingid,origin:r.pickuppoint,destination:r.destination,company:r.company,matchedDriver:fixedContractForRow(r)?.driver??null,matchedVehicle:fixedContractForRow(r)?.vehicle??null,reason:fixedContractForRow(r)?"Protected fixed commitment, reserved only for this actual journey window":"Regular-route row needs manual pairing confirmation"})),\n   unmatchedFixedRows:unmatchedFixedRows.length,
+   fixedRows:fixedRows.map((r:any)=>({booking:r.bookingid,origin:r.pickuppoint,destination:r.destination,company:r.company,matchedDriver:fixedContractForRow(r)?.driver??null,matchedVehicle:fixedContractForRow(r)?.vehicle??null,reason:fixedContractForRow(r)?"Protected fixed commitment, reserved only for this actual journey window":"Regular-route row needs manual pairing confirmation"})),
+   unmatchedFixedRows:unmatchedFixedRows.length,
    protectedContracts:protectedJobs.map((j:any)=>({contract:j.id,driver:j.currentDriver,vehicle:j.currentVehicle,start:j.pickupTime,finish:j.endTime,protected:true})),
-   assignments:result.assignments.map((a:any)=>({...a,...(detailById.get(a.jobId)??{})})),
-   unallocated:result.unallocated.map((x:any)=>({...x,...(detailById.get(x.jobId)??{})})),
+   assignments,
+   unallocated,
    note:"Proposal only. No assignments have been written to Coach Manager. Review route and capacity assumptions before use.",
    routeMatrix:{locationCount:matrix.locationCount,edgeCount:matrix.edgeCount,calculatedEdges:matrix.calculatedEdges,unresolved:matrix.unresolved},
    ...{totalDeadheadMinutes:result.totalDeadheadMinutes,changedDriverCount:result.changedDriverCount,changedVehicleCount:result.changedVehicleCount,complete:result.complete,notes:result.notes}
