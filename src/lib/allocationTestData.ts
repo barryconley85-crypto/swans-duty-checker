@@ -20,7 +20,7 @@ export const fixedContracts: FixedContract[] = [
   {driver:"Anthony Hutton",vehicle:"YX66WMT",contract:"Worsley Route / MGS",start:"05:50",finish:"19:30",protected:true},
   {driver:"Jonathan Clinton",vehicle:"YT71GJO",contract:"Altrincham School",start:"06:00",finish:"09:15",protected:true},
   {driver:"Kyle Wareing",vehicle:"YT71GJU",contract:"Route 2 Cheadle/Bramhall",start:"06:00",finish:"17:45",protected:true},
-  {driver:"John Illingworth",vehicle:"YX74OH0",contract:"Route 2 Cheadle/Bramhall",start:"06:00",finish:"17:45",protected:true},
+  {driver:"John Illingworth",vehicle:"YX74OHO",contract:"Route 2 Cheadle/Bramhall",start:"06:00",finish:"17:45",protected:true},
   {driver:"Colin Chapman",vehicle:"LF71DKY",contract:"Altrincham School / Shuttle",start:"06:00",finish:"19:15",protected:true},
   {driver:"Lee Simpson",vehicle:"LF71DKX",contract:"City Centre Shuttle",start:"06:30",finish:"19:15",protected:true},
   {driver:"Neil Reeds",vehicle:"YD72FFM",contract:"St Bedes AM/PM",start:"05:55",finish:"19:30",protected:true},
@@ -37,7 +37,7 @@ export const fixedContracts: FixedContract[] = [
   {driver:"Luke Smith",vehicle:"X17SWA",contract:"St Bedes / private contract",start:"06:15",finish:"18:45",protected:true},
   {driver:"Matthew Holian",vehicle:"YX74OHN",contract:"Altrincham Interchange",start:"06:15",finish:"17:45",protected:true},
   {driver:"Pat Nottage",vehicle:"YD24EVG",contract:"Alderley Park / Wilmslow",start:"06:15",finish:"19:15",protected:true},
-  {driver:"Jason Metcalfe",vehicle:"SK18YSLA",contract:"Alderley Park shuttle",start:"06:05",finish:"19:30",protected:true}
+  {driver:"Jason Metcalfe",vehicle:"SK18YSL",contract:"Alderley Park shuttle",start:"06:05",finish:"19:30",protected:true}
 ];
 
 // The screenshots show recurring runs and fixed vehicle pairings. These are seeded as protected
