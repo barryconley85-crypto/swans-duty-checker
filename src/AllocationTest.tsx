@@ -1,14 +1,12 @@
-import { useMemo, useState } from "react";
-import { AlertTriangle, CheckCircle2, Lock, Play, Download } from "lucide-react";
-import { fixedContracts, testAvailability, TEST_DATE } from "./lib/allocationTestData";
+import { useState } from "react";
+import { AlertTriangle, Lock, Download, BusFront } from "lucide-react";
+import { fixedContracts } from "./lib/allocationTestData";
 
 type Result = any;
 export default function AllocationTest(){
  const [result,setResult]=useState<Result|null>(null);
  const [busy,setBusy]=useState(false);
  const [error,setError]=useState("");
- const available=useMemo(()=>testAvailability.filter(x=>x.status==="AVAILABLE"),[]);
- const unavailable=useMemo(()=>testAvailability.filter(x=>x.status==="UNAVAILABLE"),[]);
  const run=async(file?:File)=>{
   setBusy(true);setError("");setResult(null);
   try{
@@ -31,9 +29,9 @@ export default function AllocationTest(){
  };
  const exportCsv=()=>{
   if(!result)return;
-  const rows=[["Booking reference","Driver","Vehicle","Reposition minutes","Status","Reason"]];
-  for(const a of result.assignments??[])rows.push([a.jobId.split("#")[0],a.driver,a.vehicle,String(a.estimatedDeadheadMinutes),"PROPOSED",[a.origin,a.destination,a.pickupTime,a.seats,(a.explanation??[]).join(" | ")].join(" | ")]);
-  for(const a of result.protectedContracts??[])rows.push([a.contract,a.driver,a.vehicle,"","FIXED REGULAR","Protected pairing, "+a.start+" to "+a.finish]);
+  const rows=[["Booking reference","Vehicle","Reposition minutes","Status","Reason"]];
+  for(const a of result.assignments??[])rows.push([a.jobId.split("#")[0],a.vehicle,String(a.estimatedDeadheadMinutes),"PROPOSED",[a.origin,a.destination,a.pickupTime,a.seats,(a.explanation??[]).join(" | ")].join(" | ")]);
+  for(const a of result.protectedContracts??[])rows.push([a.contract,a.vehicle,"","FIXED REGULAR","Protected vehicle commitment, "+a.start+" to "+a.finish]);
   for(const x of result.unallocated??[])rows.push([x.jobId,"","","","UNALLOCATED",x.reason]);
   const csv=rows.map(row=>row.map(v=>'"'+String(v??"").replace(/"/g,'""')+'"').join(",")).join("\r\n");
   const url=URL.createObjectURL(new Blob(["\\uFEFF",csv],{type:"text/csv;charset=utf-8"}));
@@ -42,7 +40,7 @@ export default function AllocationTest(){
  return <section className="allocation-test">
   <header className="allocation-test-head"><div><label>OPERATIONS PLANNING / TEST ENVIRONMENT</label><h1>Fleet allocation run</h1><p>Monday 9 November 2026 · Vehicle-only allocation</p></div><span className="test-chip">PROPOSAL ONLY</span></header>
   <div className="allocation-kpis">
-   <div><BusFront/><span>Fleet vehicles</span><b>{vehicles.length}</b></div>
+   <div><BusFront/><span>Fleet vehicles</span><b>{result?.availableVehicles ?? "Not loaded"}</b></div>
    <div><Lock/><span>Protected vehicle commitments</span><b>{fixedContracts.length}</b></div>
   </div>
   <article className="allocation-panel allocation-test-notes">
