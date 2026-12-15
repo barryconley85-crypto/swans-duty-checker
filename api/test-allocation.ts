@@ -59,19 +59,25 @@ export default async function handler(req:any,res:any){
   const removed=dated.filter(isExcluded), remaining=dated.filter(r=>!isExcluded(r));
   const fixedRows=remaining.filter(isFixed), candidates=remaining.filter(r=>!isFixed(r));
   const aliases:Record<string,string>={"mattholian":"Matthew Holian","matthewholian":"Matthew Holian","jonclinton":"Jonathan Clinton","johnmacdonald":"John Macdonald","steverichardson":"Stephen Richardson","chrisdronsfield":"Christopher Dronsfield","premyslawshamwedkowski":"Przemyslaw Wedkowski","mufcillingworth":"John Illingworth"};
-  const drivers=[...new Set(testAvailability.filter(x=>x.status==="AVAILABLE").map(x=>aliases[norm(x.driver)]??x.driver))];
-  const vehicles=(fleet??[]).map(v=>({id:String(v.registration),capacity:v.capacity==null?null:Number(v.capacity)}));
+  const availableDrivers=[...new Set(testAvailability.filter(x=>x.status==="AVAILABLE").map(x=>aliases[norm(x.driver)]??x.driver))];
+  // Fixed regular drivers remain in the resource model for their protected AM/PM duties,
+  // even when the daily availability sheet marks them unavailable for additional work.
+  const fixedDrivers=[...new Set(fixedContracts.map(c=>c.driver))];
+  const drivers=[...new Set([...availableDrivers,...fixedDrivers])];
+  const vehicleMap=new Map<string,number|null>((fleet??[]).map((v:any)=>[String(v.registration).trim(),v.capacity==null?null:Number(v.capacity)]));
+  for(const c of fixedContracts) if(!vehicleMap.has(c.vehicle)) vehicleMap.set(c.vehicle,null);
+  const vehicles=[...vehicleMap.entries()].map(([id,capacity])=>({id,capacity}));
   const floatingJobs=candidates.map((r:any,i:number)=>({
    id:String(r.bookingid||"NO-BOOKING")+"#FLOAT#"+(i+1),
    startTime:clock(r.startdatetime),pickupTime:clock(r.pickupdatetime),
-   endTime:clock(r.finishdatetime)||clock(r.leavedatetime)||clock(r.backdatetime),
+   endTime:clock(r.finishdatetime)||clock(r.backdatetime)||clock(r.leavedatetime)||clock(r.arrivaldatetime),
    origin:r.pickuppoint||null,destination:r.destination||null,
    seats:Number(r.seats)||null
   }));
   const protectedJobs=fixedRows.map((r:any,i:number)=>({row:r,contract:fixedContractForRow(r),index:i})).filter((x:any)=>x.contract).map((x:any)=>({
    id:String(x.row.bookingid||"NO-BOOKING")+"#FIXED#"+(x.index+1),
    startTime:clock(x.row.startdatetime),pickupTime:clock(x.row.pickupdatetime),
-   endTime:clock(x.row.finishdatetime)||clock(x.row.leavedatetime)||clock(x.row.backdatetime),
+   endTime:clock(x.row.finishdatetime)||clock(x.row.backdatetime)||clock(x.row.leavedatetime)||clock(x.row.arrivaldatetime),
    origin:x.row.pickuppoint||null,destination:x.row.destination||null,seats:Number(x.row.seats)||null,
    currentDriver:x.contract.driver,currentVehicle:x.contract.vehicle,protected:true
   }));
@@ -79,7 +85,7 @@ export default async function handler(req:any,res:any){
   const jobs=[...floatingJobs,...protectedJobs];
   const locations=[depot,...jobs.flatMap(j=>[j.origin,j.destination]).filter((v:any)=>typeof v==="string"&&v.trim())];
   const matrix=await routeMatrix(locations,{});
-  const result=autoAllocate({depot,drivers,vehicles,travelMinutes:matrix.travelMinutes,maxDriverShiftMinutes:900,beamWidth:80,
+  const result=autoAllocate({depot,drivers,availableDrivers,vehicles,travelMinutes:matrix.travelMinutes,maxDriverShiftMinutes:900,beamWidth:120,
    jobs});
   const sourceById=new Map<string,any>(); floatingJobs.forEach((j:any,i:number)=>sourceById.set(j.id,candidates[i])); protectedJobs.forEach((j:any)=>sourceById.set(j.id,fixedRows.find((r:any)=>String(r.bookingid||"NO-BOOKING")+"#FIXED#"+(fixedRows.indexOf(r)+1)===j.id)));
   const assignments=result.assignments.map((a:any)=>{const d:any=sourceById.get(a.jobId);return {...a,bookingReference:d?.bookingid??d?.clientreference1??a.jobId,origin:d?.pickuppoint??"",destination:d?.destination??"",pickupTime:clock(d?.pickupdatetime)||clock(d?.startdatetime)||"",passengers:Number(d?.seats)||null};});
