@@ -255,6 +255,14 @@ export default async function handler(req:any,res:any){
       if(row.alias&&row.postcode)masterPostcodes[row.alias]=row.postcode;
       if(row.alias&&row.service_key)masterServices[row.alias]=row.service_key;
     }
+    // Master Contracts is the authoritative service-key register. The legacy
+    // route table continues to supply aliases and postcodes where configured.
+    const {data:contractMaster,error:contractMasterError}=await db.from("master_contracts").select("service_code,service_name,service_key,active").eq("active",true);
+    if(contractMasterError)throw contractMasterError;
+    for(const contract of contractMaster??[]){
+      if(contract.service_code&&contract.service_key)masterServices[contract.service_code]=contract.service_key;
+      if(contract.service_name&&contract.service_key)masterServices[contract.service_name]=contract.service_key;
+    }
     const {data,error}=await db.from("duties").select("*").eq("import_id",importId).order("sort_order");if(error)throw error;
     const allRows=data??[],offset=Math.max(0,Number(req.body?.offset??0)),limit=Math.min(40,Math.max(1,Number(req.body?.limit??40)));
     const selectedRows=allRows.slice(offset,offset+limit);
