@@ -227,8 +227,14 @@ export async function routeMatrix(locations:string[], master:Record<string,strin
     const a=points.get(from),b=points.get(to);if(!a||!b)continue;
     const key=edgeKey(a,b),label=from.trim().toLocaleLowerCase("en-GB")+"|"+to.trim().toLocaleLowerCase("en-GB");
     const value=matrix.get(key),km=distances.get(key);
-    if(value!==undefined)result[label]=value;
     if(km!==undefined)distanceKm[label]=Number(km.toFixed(2));
+    if(value!==undefined){
+      // Cap the assumed average road speed at 62 mph (99.779 km/h).
+      // Keep OSRM's slower estimate where it is higher, but never plan
+      // a journey faster than the same road distance allows at 62 mph.
+      const minimumAt62Mph=km!==undefined?Math.ceil((km/99.779)*60):0;
+      result[label]=Math.max(value,minimumAt62Mph);
+    }
   }
   return {travelMinutes:result,travelDistanceKm:distanceKm,unresolved:unique.filter(x=>!points.has(x)),locationCount:unique.length,edgeCount:edges.length,calculatedEdges:Object.keys(result).length,calculatedDistanceEdges:Object.keys(distanceKm).length,routingProvider:"OpenStreetMap road network via OSRM (standard driving profile)"};
 }
