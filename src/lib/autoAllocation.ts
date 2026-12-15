@@ -8,6 +8,8 @@ export type AllocationJob = {
   seats?: number | null;
   currentDriver?: string | null;
   currentVehicle?: string | null;
+  /** A protected master-contract duty may only use its nominated driver and vehicle. */
+  protected?: boolean;
 };
 
 export type AllocationVehicle = { id: string; capacity: number | null };
@@ -170,11 +172,14 @@ export function autoAllocate(input: AutoAllocationInput): AutoAllocationResult {
     const expanded: State[] = [];
     const rejectionReasons: string[] = [];
     for (const state of beam) {
-      for (const driver of drivers) {
+      const candidateDrivers = job.protected ? drivers.filter(d => normalise(d) === normalise(job.currentDriver ?? "")) : drivers;
+      const candidateVehicles = job.protected ? vehicles.filter(v => normalise(v.id) === normalise(job.currentVehicle ?? "")) : vehicles;
+      if (job.protected && (!candidateDrivers.length || !candidateVehicles.length)) rejectionReasons.push(`Protected contract ${job.id} has no complete matching driver/vehicle in the available resource pool.`);
+      for (const driver of candidateDrivers) {
         const driverCheck = checkResource(input, state.driverLast.get(normalise(driver)), job,
           state.driverFirstStart.get(normalise(driver)), `driver "${driver}"`, true);
         if (!driverCheck.ok) { rejectionReasons.push(driverCheck.reason); continue; }
-        for (const vehicle of vehicles) {
+        for (const vehicle of candidateVehicles) {
           if (job.seats != null && vehicle.capacity != null && vehicle.capacity < job.seats) { rejectionReasons.push(`Vehicle "${vehicle.id}" has ${vehicle.capacity} seats but duty ${job.id} needs ${job.seats}.`); continue; }
           const vehicleCheck = checkResource(input, state.vehicleLast.get(normalise(vehicle.id)), job, undefined,
             `vehicle "${vehicle.id}"`, false);
@@ -191,6 +196,7 @@ export function autoAllocate(input: AutoAllocationInput): AutoAllocationResult {
             explanation: [
               `Driver reposition: ${driverCheck.deadhead} min from ${state.driverLast.get(driverKey)?.destination ?? input.depot} to ${job.origin}`,
               `Vehicle reposition: ${vehicleCheck.deadhead} min from ${state.vehicleLast.get(vehicleKey)?.destination ?? input.depot} to ${job.origin}`,
+              ...(job.protected ? ["Protected master-contract allocation, nominated driver and vehicle cannot be changed."] : []),
               job.seats != null && vehicle.capacity != null ? `Capacity: ${vehicle.capacity} seats for ${job.seats} passengers` : "Capacity not verified because passenger or vehicle capacity is missing"
             ]
           });
