@@ -250,3 +250,111 @@ export function autoAllocate(input: AutoAllocationInput): AutoAllocationResult {
     notes
   };
 }
+
+
+export type VehicleOnlyAssignment = {
+  jobId: string;
+  vehicle: string;
+  estimatedDeadheadMinutes: number;
+  explanation: string[];
+};
+export type VehicleOnlyResult = {
+  assignments: VehicleOnlyAssignment[];
+  unallocated: AllocationRejection[];
+  totalDeadheadMinutes: number;
+  complete: boolean;
+  notes: string[];
+};
+
+/**
+ * Vehicle-only planning. Driver names and driver hours are deliberately not
+ * considered here. Each vehicle must have confirmed capacity, no overlapping
+ * duties, and enough route time to reposition, including the initial 30-minute
+ * vehicle-check allowance before its first duty.
+ */
+export function autoAllocateVehicles(input: {
+  jobs: AllocationJob[];
+  vehicles: AllocationVehicle[];
+  depot: string;
+  travelMinutes: Record<string, number>;
+}): VehicleOnlyResult {
+  const assignments: VehicleOnlyAssignment[] = [];
+  const unallocated: AllocationRejection[] = [];
+  const lastByVehicle = new Map<string, PlacedJob>();
+  let totalDeadheadMinutes = 0;
+  const jobs: PlacedJob[] = [];
+
+  for (const raw of input.jobs) {
+    const shiftStart = parseClockMinutes(raw.startTime);
+    const start = parseClockMinutes(raw.pickupTime ?? raw.startTime);
+    const endValue = parseClockMinutes(raw.endTime);
+    if (shiftStart === null || start === null || endValue === null || !raw.origin?.trim() || !raw.destination?.trim()) {
+      unallocated.push({ jobId: raw.id, reason: "Missing or invalid time, origin or destination. Vehicle allocation cannot be verified." });
+      continue;
+    }
+    const end = endValue < start ? endValue + 1440 : endValue;
+    jobs.push({ ...raw, start, shiftStart, end });
+  }
+  jobs.sort((a, b) => a.start - b.start || a.end - b.end || a.id.localeCompare(b.id));
+
+  const vehicles = input.vehicles.filter(v => v.id.trim());
+  if (!vehicles.length) {
+    return { assignments: [], unallocated: [...unallocated, ...jobs.map(j => ({jobId:j.id,reason:"No vehicle pool was supplied."}))], totalDeadheadMinutes:0, complete:false, notes:["Vehicle-only allocation needs a fleet list and route-time estimates."] };
+  }
+
+  for (const job of jobs) {
+    const candidates = job.protected
+      ? vehicles.filter(v => normalise(v.id) === normalise(job.currentVehicle ?? ""))
+      : vehicles;
+    const viable: Array<{vehicle: AllocationVehicle; deadhead:number}> = [];
+    const reasons: string[] = [];
+    for (const vehicle of candidates) {
+      if (vehicle.capacity == null || !Number.isFinite(vehicle.capacity)) {
+        reasons.push(`Vehicle "${vehicle.id}" has no confirmed seat capacity, so legal passenger capacity cannot be checked.`);
+        continue;
+      }
+      if (job.seats == null || !Number.isFinite(job.seats) || job.seats <= 0) {
+        reasons.push(`Duty ${job.id} has no valid passenger count, so vehicle capacity cannot be certified.`);
+        continue;
+      }
+      if (vehicle.capacity < job.seats) {
+        reasons.push(`Vehicle "${vehicle.id}" has ${vehicle.capacity} seats but duty ${job.id} needs ${job.seats}.`);
+        continue;
+      }
+      const previous = lastByVehicle.get(normalise(vehicle.id));
+      const check = checkResource(
+        { jobs: input.jobs, drivers: [], vehicles, depot: input.depot, travelMinutes: input.travelMinutes },
+        previous, job, undefined, `vehicle "${vehicle.id}"`, false
+      );
+      if (!check.ok) { reasons.push(check.reason); continue; }
+      viable.push({ vehicle, deadhead: check.deadhead });
+    }
+    viable.sort((a,b) => {
+      const aPrev = lastByVehicle.get(normalise(a.vehicle.id));
+      const bPrev = lastByVehicle.get(normalise(b.vehicle.id));
+      const aFree = aPrev ? forwardSpan(aPrev.end, job.start) : forwardSpan(job.shiftStart + 30, job.start);
+      const bFree = bPrev ? forwardSpan(bPrev.end, job.start) : forwardSpan(job.shiftStart + 30, job.start);
+      return a.deadhead - b.deadhead || bFree - aFree || a.vehicle.id.localeCompare(b.vehicle.id);
+    });
+    const chosen = viable[0];
+    if (!chosen) {
+      unallocated.push({ jobId: job.id, reason: job.protected
+        ? (reasons[0] ?? `Protected commitment requires vehicle "${job.currentVehicle ?? "not specified"}", which is not available in the fleet pool.`)
+        : (reasons[0] ?? "No vehicle passed the capacity, overlap and repositioning checks.") });
+      continue;
+    }
+    assignments.push({
+      jobId: job.id, vehicle: chosen.vehicle.id, estimatedDeadheadMinutes: chosen.deadhead,
+      explanation: [
+        `Vehicle reposition: ${chosen.deadhead} min from ${lastByVehicle.get(normalise(chosen.vehicle.id))?.destination ?? input.depot} to ${job.origin}`,
+        `Capacity: ${chosen.vehicle.capacity} seats for ${job.seats} passengers`,
+        ...(job.protected ? ["Protected regular commitment, nominated vehicle retained."] : [])
+      ]
+    });
+    lastByVehicle.set(normalise(chosen.vehicle.id), job);
+    totalDeadheadMinutes += chosen.deadhead;
+  }
+  const notes = ["Driver allocation and driver-hours checks are intentionally excluded at this stage.", "Vehicle legality checks cover confirmed seat capacity, duty overlap, repositioning time and a 30-minute pre-duty vehicle-check allowance. They do not replace a separate driver-hours/WTD assessment."];
+  if (unallocated.length) notes.push("Some duties remain unallocated and require review. No unsuitable vehicle has been forced onto a duty.");
+  return { assignments, unallocated, totalDeadheadMinutes, complete: unallocated.length === 0 && assignments.length === input.jobs.length, notes };
+}
