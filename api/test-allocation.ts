@@ -7,16 +7,16 @@ const depot = "Swans Travel, Broadgate, Chadderton, OL9 9XA";
 const norm = (v: unknown) => String(v ?? "").toLowerCase().replace(/[^a-z0-9]/g, "");
 const parseCsv = (text:string) => {
  const rows:string[][]=[]; let row:string[]=[], cell="", quoted=false;
- for(let i=0;i<text.length;i++){const ch=text[i];if(ch==='"'){if(quoted&&text[i+1]==='"'){cell+='"';i++;}else quoted=!quoted;}else if(ch===","&&!quoted){row.push(cell);cell="";}else if((ch==="\\n"||ch==="\\r")&&!quoted){if(ch==="\\r"&&text[i+1]==="\\n")i++;row.push(cell);cell="";if(row.some(v=>v.trim()))rows.push(row);row=[];}else cell+=ch;}
+ for(let i=0;i<text.length;i++){const ch=text[i];if(ch==='"'){if(quoted&&text[i+1]==='"'){cell+='"';i++;}else quoted=!quoted;}else if(ch===","&&!quoted){row.push(cell);cell="";}else if((ch==="\n"||ch==="\r")&&!quoted){if(ch==="\r"&&text[i+1]==="\n")i++;row.push(cell);cell="";if(row.some(v=>v.trim()))rows.push(row);row=[];}else cell+=ch;}
  if(cell||row.length){row.push(cell);if(row.some(v=>v.trim()))rows.push(row);}
  const headers=(rows.shift()??[]).map(x=>x.trim().toLowerCase());
  return rows.map(vals=>Object.fromEntries(headers.map((h,i)=>[h,(vals[i]??"").trim()])));
 };
-const clock=(v:string)=>{const m=String(v??"").match(/(?:^|\\s)(\\d{1,2}):(\\d{2})(?:$|\\s)/);return m?String(Number(m[1])).padStart(2,"0")+":"+m[2]:null;};
-const day=(v:string)=>{const m=String(v??"").match(/^(\\d{1,2})\\/(\\d{1,2})\\/(\\d{4})/);return m?m[1].padStart(2,"0")+"/"+m[2].padStart(2,"0")+"/"+m[3]:null;};
+const clock=(v:string)=>{const m=String(v??"").match(/(?:^|\s)(\d{1,2}):(\d{2})(?:$|\s)/);return m?String(Number(m[1])).padStart(2,"0")+":"+m[2]:null;};
+const day=(v:string)=>{const m=String(v??"").match(/^(\d{1,2})\\/(\d{1,2})\\/(\d{4})/);return m?m[1].padStart(2,"0")+"/"+m[2].padStart(2,"0")+"/"+m[3]:null;};
 const isExcluded=(r:any)=>{
  const text=[r.pickuppoint,r.destination,r.company,r.vehicletype].join(" ").toLowerCase();
- return /clean(?:ing)?|arcadia|stewarts?\\s+(?:travel|coaches|coach|transport)/i.test(text);
+ return /clean(?:ing)?|arcadia|stewarts?\s+(?:travel|coaches|coach|transport)/i.test(text);
 };
 const isFixed=(r:any)=>{
  const text=[r.pickuppoint,r.destination].join(" ").toLowerCase();
