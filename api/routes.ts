@@ -264,10 +264,10 @@ export async function routeEdges(edges:Edge[]){
 }
 export default async function handler(req:any,res:any){
   try{
-    if(req.method!=="POST")return res.status(405).json({error:"POST required"});
+    if(req.method!=="POST"&&req.method!=="GET")return res.status(405).json({error:"GET or POST required"});
     const url=process.env.SUPABASE_URL,pub=process.env.SUPABASE_PUBLISHABLE_KEY,internal=process.env.DUTY_CHECKER_DB_KEY;
     if(!url||!pub||!internal)return res.status(503).json({error:"Supabase is not configured"});
-    const {importId}=req.body??{};if(!importId)return res.status(400).json({error:"importId required"});
+    const input=req.method==="GET"?(req.query??{}):(req.body??{});const {importId}=input;if(!importId)return res.status(400).json({error:"importId required"});
     const db=createClient(url,pub,{global:{headers:{"x-duty-checker-key":internal}}});
     const {data:routeMaster,error:routeMasterError}=await db.from("contract_route_master").select("alias,postcode,service_key").eq("active",true);
     if(routeMasterError)throw routeMasterError;
@@ -278,7 +278,7 @@ export default async function handler(req:any,res:any){
       if(row.alias&&row.service_key)masterServices[row.alias]=row.service_key;
     }
     const {data,error}=await db.from("duties").select("*").eq("import_id",importId).order("sort_order");if(error)throw error;
-    const allRows=data??[],offset=Math.max(0,Number(req.body?.offset??0)),limit=Math.min(40,Math.max(1,Number(req.body?.limit??40)));
+    const allRows=data??[],offset=Math.max(0,Number(input.offset??0)),limit=Math.min(40,Math.max(1,Number(input.limit??40)));
     const selectedRows=allRows.slice(offset,offset+limit);
     if(!selectedRows.length)return res.json({importId,processed:0,nextOffset:null,reconstructed:0,warnings:0,connectionsChecked:0,connectionFailures:0,routingProvider:"Postcodes.io + Photon/Nominatim + OSRM matrix"});
     const workRows=allRows.slice(Math.max(0,offset-1),Math.min(allRows.length,offset+limit+1));
