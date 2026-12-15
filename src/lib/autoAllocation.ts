@@ -20,6 +20,8 @@ export type AutoAllocationInput = {
   /** Keys are normalised "from|to" labels. Values are driving minutes. */
   travelMinutes: Record<string, number>;
   travelDistanceKm?: Record<string, number>;
+  driverStartLocations?: Record<string, string>;
+  vehicleStartLocations?: Record<string, string>;
   maxDriverShiftMinutes?: number;
   beamWidth?: number;
   changePenalty?: number;
@@ -95,9 +97,10 @@ function checkResource(
   job: PlacedJob,
   firstStart: number | undefined,
   resourceName: string,
-  isDriver: boolean
+  isDriver: boolean,
+  initialLocation?: string
 ): { ok: true; deadhead: number } | { ok: false; reason: string } {
-  const from = previous?.destination ?? input.depot;
+  const from = previous?.destination ?? initialLocation ?? input.depot;
   const to = job.origin;
   if (!to) return { ok: false, reason: `Duty ${job.id} has no origin, so repositioning cannot be verified.` };
   const travel = getTravel(input, from, to);
@@ -181,12 +184,12 @@ export function autoAllocate(input: AutoAllocationInput): AutoAllocationResult {
     for (const state of beam) {
       for (const driver of drivers) {
         const driverCheck = checkResource(input, state.driverLast.get(normalise(driver)), job,
-          state.driverFirstStart.get(normalise(driver)), `driver "${driver}"`, true);
+          state.driverFirstStart.get(normalise(driver)), `driver "${driver}"`, true, input.driverStartLocations?.[driver]);
         if (!driverCheck.ok) { rejectionReasons.push(driverCheck.reason); continue; }
         for (const vehicle of vehicles) {
           if (job.seats != null && vehicle.capacity != null && vehicle.capacity < job.seats) { rejectionReasons.push(`Vehicle "${vehicle.id}" has ${vehicle.capacity} seats but duty ${job.id} needs ${job.seats}.`); continue; }
           const vehicleCheck = checkResource(input, state.vehicleLast.get(normalise(vehicle.id)), job, undefined,
-            `vehicle "${vehicle.id}"`, false);
+            `vehicle "${vehicle.id}"`, false, input.vehicleStartLocations?.[vehicle.id]);
           if (!vehicleCheck.ok) { rejectionReasons.push(vehicleCheck.reason); continue; }
 
           const next = cloneState(state);
