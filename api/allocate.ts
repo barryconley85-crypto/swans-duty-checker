@@ -26,7 +26,7 @@ export default async function handler(req: any, res: any) {
     if (fleetError) throw fleetError;
     const masterPostcodes: Record<string, string> = {};
     for (const row of routeMaster ?? []) if (row.alias && row.postcode) masterPostcodes[row.alias] = row.postcode;
-    const postcodeFrom = (value: unknown) => String(value ?? "").match(/\\b([A-Z]{1,2}\\d[A-Z\\d]?\\s*\\d[A-Z]{2})\\b/i)?.[1]?.replace(/\\s+/g, " ").toUpperCase();
+    const postcodeFrom = (value: unknown) => String(value ?? "").match(/\b([A-Z]{1,2}\d[A-Z\d]?\s*\d[A-Z]{2})\b/i)?.[1]?.replace(/\s+/g, " ").toUpperCase();
     for (const contract of masterContracts ?? []) {
       const startPostcode = postcodeFrom(contract.start_location) ?? postcodeFrom(contract.start_area);
       const finishPostcode = postcodeFrom(contract.finish_location) ?? postcodeFrom(contract.finish_area);
