@@ -23,7 +23,7 @@ export default function AllocationTest(){
  const exportCsv=()=>{
   if(!result)return;
   const rows=[["Booking reference","Driver","Vehicle","Reposition minutes","Status","Reason"]];
-  for(const a of result.assignments??[])rows.push([a.jobId,a.driver,a.vehicle,String(a.estimatedDeadheadMinutes),"PROPOSED",(a.explanation??[]).join(" | ")]);
+  for(const a of result.assignments??[])rows.push([a.jobId.split("#")[0],a.driver,a.vehicle,String(a.estimatedDeadheadMinutes),"PROPOSED",[a.origin,a.destination,a.pickupTime,a.seats,(a.explanation??[]).join(" | ")].join(" | ")]);\n  for(const a of result.protectedContracts??[])rows.push([a.contract,a.driver,a.vehicle,"","FIXED REGULAR","Protected pairing, "+a.start+" to "+a.finish]);
   for(const x of result.unallocated??[])rows.push([x.jobId,"","","","UNALLOCATED",x.reason]);
   const csv=rows.map(row=>row.map(v=>'"'+String(v??"").replace(/"/g,'""')+'"').join(",")).join("\r\n");
   const url=URL.createObjectURL(new Blob(["\\uFEFF",csv],{type:"text/csv;charset=utf-8"}));
@@ -37,7 +37,7 @@ export default function AllocationTest(){
    <div><Lock/><span>Protected pairings</span><b>{fixedContracts.length}</b></div>
   </div>
   <article className="allocation-panel allocation-test-notes">
-   <div className="allocation-panel-title"><div><label>RUN THE OPTIMISER</label><h2>Generate the suggested allocation</h2></div><button type="button" onClick={()=>run()} disabled={busy}><Play size={15}/>{busy?"Running allocation…":"Run allocation"}</button></div>
+   <div className="allocation-panel-title"><div><label>RUN THE OPTIMISER</label><h2>Generate the suggested allocation</h2></div><span className="test-chip">{busy?"RUNNING…":"UPLOAD TO RUN"}</span></div>
    <p className="allocation-help">Select the Daily Orders CSV for Monday 9 November 2026. The run uses the saved availability, protected regular pairings and active Swans fleet. Cleaning and named Arcadia/Stewarts subcontract work are excluded. No assignments are written back to Coach Manager.</p><label className="upload">Choose Daily Orders CSV<input type="file" accept=".csv,text/csv" disabled={busy} onChange={e=>{const f=e.target.files?.[0];if(f)run(f);e.currentTarget.value="";}}/></label>
    {error&&<div className="allocation-warning"><AlertTriangle size={17}/><div><b>Allocation could not run</b><p>{error}</p></div></div>}
    {result&&<>
@@ -51,7 +51,7 @@ export default function AllocationTest(){
     <div className="allocation-preview-table"><table><thead><tr><th>Booking</th><th>Pickup</th><th>Destination</th><th>Time</th><th>Pax</th><th>Suggested driver</th><th>Vehicle</th><th>Reposition</th></tr></thead><tbody>{(result.assignments??[]).map((a:any)=><tr key={a.jobId}><td>{a.jobId.split("#")[0]}</td><td>{a.origin}</td><td>{a.destination}</td><td>{a.pickupTime||a.startTime}</td><td>{a.seats??"?"}</td><td>{a.driver}</td><td>{a.vehicle}</td><td>{a.estimatedDeadheadMinutes} min</td></tr>)}</tbody></table></div>
     {(result.unallocated??[]).length>0&&<><h3>Jobs with no safe suggested allocation</h3><div className="allocation-preview-issues">{result.unallocated.map((x:any)=><div key={x.jobId}><b>{x.jobId}</b><span>{x.reason}</span></div>)}</div></>}
     <p className="allocation-help">{result.note}</p>
-    <p className="allocation-help">{result.protectedRowsNote}</p>
+    <h3>Protected regular pairings</h3><div className="allocation-preview-table"><table><thead><tr><th>Contract</th><th>Driver</th><th>Vehicle</th><th>Time</th></tr></thead><tbody>{(result.protectedContracts??[]).map((x:any)=><tr key={x.contract}><td>{x.contract}</td><td>{x.driver}</td><td>{x.vehicle}</td><td>{x.start} to {x.finish}</td></tr>)}</tbody></table></div><p className="allocation-help">Regular pairings are reserved and excluded from the floating driver and vehicle pool.</p>
     <p className="allocation-help">Route coverage: {result.routeMatrix?.calculatedEdges??0}/{result.routeMatrix?.edgeCount??0} route pairs calculated. Unresolved locations: {result.routeMatrix?.unresolved?.length??0}. Treat unresolved jobs as requiring manual review.</p>
    </>}
   </article>
