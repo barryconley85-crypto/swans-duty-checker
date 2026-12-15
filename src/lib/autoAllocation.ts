@@ -200,7 +200,7 @@ export function autoAllocate(input: AutoAllocationInput): AutoAllocationResult {
             jobId: job.id, driver, vehicle: vehicle.id,
             // Dead mileage/time is a vehicle movement. The driver and coach travel together, so do not count the same reposition twice.
             estimatedDeadheadMinutes: vehicleCheck.deadhead,
-            estimatedDeadheadKm: getDistance(input, state.vehicleLast.get(vehicleKey)?.destination ?? input.depot, job.origin),
+            estimatedDeadheadKm: getDistance(input, state.vehicleLast.get(vehicleKey)?.destination ?? input.vehicleStartLocations?.[vehicle.id] ?? input.depot, job.origin),
             explanation: [
               `Driver reposition: ${driverCheck.deadhead} min from ${state.driverLast.get(driverKey)?.destination ?? input.depot} to ${job.origin}`,
               `Vehicle reposition: ${vehicleCheck.deadhead} min from ${state.vehicleLast.get(vehicleKey)?.destination ?? input.depot} to ${job.origin}`,
