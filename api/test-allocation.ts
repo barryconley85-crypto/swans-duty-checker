@@ -13,7 +13,7 @@ const parseCsv = (text:string) => {
  return rows.map(vals=>Object.fromEntries(headers.map((h,i)=>[h,(vals[i]??"").trim()])));
 };
 const clock=(v:string)=>{const m=String(v??"").match(/(?:^|\s)(\d{1,2}):(\d{2})(?:$|\s)/);return m?String(Number(m[1])).padStart(2,"0")+":"+m[2]:null;};
-const day=(v:string)=>{const m=String(v??"").match(/^(\d{1,2})\\/(\d{1,2})\\/(\d{4})/);return m?m[1].padStart(2,"0")+"/"+m[2].padStart(2,"0")+"/"+m[3]:null;};
+const day=(v:string)=>{const m=String(v??"").match(/^(\d{1,2})\/(\d{1,2})\/(\d{4})/);return m?m[1].padStart(2,"0")+"/"+m[2].padStart(2,"0")+"/"+m[3]:null;};
 const isExcluded=(r:any)=>{
  const text=[r.pickuppoint,r.destination,r.company,r.vehicletype].join(" ").toLowerCase();
  return /clean(?:ing)?|arcadia|stewarts?\s+(?:travel|coaches|coach|transport)/i.test(text);
