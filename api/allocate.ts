@@ -23,22 +23,49 @@ export default async function handler(req: any, res: any) {
     const masterPostcodes: Record<string, string> = {};
     for (const row of master ?? []) if (row.alias && row.postcode) masterPostcodes[row.alias] = row.postcode;
 
-    const drivers = [...new Set(duties.map((d: any) => String(d.driver_name ?? "").trim()).filter((v: string) => v && v.toUpperCase() !== "ON HIRE"))];
-    const vehicleMap = new Map<string, number | null>();
-    for (const d of duties) {
-      const id = String(d.vehicle_id ?? "").trim();
-      if (!id || id.toUpperCase() === "ON HIRE") continue;
-      const capacity = Number.isFinite(Number(d.vehicle_capacity)) && d.vehicle_capacity != null ? Number(d.vehicle_capacity) : null;
-      if (!vehicleMap.has(id) || (vehicleMap.get(id) == null && capacity != null)) vehicleMap.set(id, capacity);
+    const [{ data: driverRows, error: driverError }, { data: vehicleRows, error: vehicleError }] = await Promise.all([
+      db.from("drivers").select("name,depot,active,allocation_eligible").eq("active", true).eq("allocation_eligible", true),
+      db.from("vehicles").select("id,capacity,operator,active,depot").eq("active", true).eq("operator", "Swans Tvl").eq("depot", "Swans")
+    ]);
+    if (driverError) throw driverError;
+    if (vehicleError) throw vehicleError;
+
+    // The optimiser must use the live registers, not the empty driver/vehicle fields
+    // on a newly imported daily order. Cheltenham and unassigned drivers are excluded.
+    const allowedDepots = new Set(["Swans", "Travelmaster", "Alderly Park"]);
+    const drivers = (driverRows ?? []).filter((d: any) => allowedDepots.has(String(d.depot ?? ""))).map((d: any) => String(d.name));
+    const depotByDriver: Record<string, string> = {};
+    for (const d of driverRows ?? []) {
+      const base = String(d.depot ?? "");
+      if (!drivers.includes(String(d.name))) continue;
+      depotByDriver[String(d.name)] = base === "Travelmaster" ? "Travelmaster, Manchester Road, Carrington, M31 4RA"
+        : base === "Alderly Park" ? "Alderley Park, Macclesfield, SK10 4TG" : depot;
     }
-    const vehicles = [...vehicleMap.entries()].map(([id, capacity]) => ({ id, capacity }));
-    const locations = [depot, ...duties.flatMap((d: any) => [d.origin, d.destination]).filter((v: any) => typeof v === "string" && v.trim())];
+
+    // Authority vehicles are excluded by the register filter. The CH-marked
+    // Cheltenham vehicle is also excluded from this Manchester/Carrington plan.
+    const excludedCheltenham = new Set(["YT23HYO"]);
+    const vehicles = (vehicleRows ?? [])
+      .filter((v: any) => !excludedCheltenham.has(String(v.id).toUpperCase()))
+      .map((v: any) => ({ id: String(v.id), capacity: v.capacity == null ? null : Number(v.capacity) }));
+    const carringtonVehicles = new Set(["K21SWA","YT73HZZ","YD19HGX","YD22BYG","YD22BYH","YT71GJU","YX74OHN","YX74OHS","LF71DKY"]);
+    const alderleyVehicles = new Set(["RJ19HVU","SK18YSL"]);
+    const depotByVehicle: Record<string, string> = {};
+    for (const v of vehicles) depotByVehicle[v.id] = alderleyVehicles.has(v.id)
+      ? "Alderley Park, Macclesfield, SK10 4TG"
+      : carringtonVehicles.has(v.id) ? "Travelmaster, Manchester Road, Carrington, M31 4RA" : depot;
+
+    const locations = [...new Set([depot, ...Object.values(depotByDriver), ...Object.values(depotByVehicle),
+      ...duties.flatMap((d: any) => [d.origin, d.destination]).filter((v: any) => typeof v === "string" && v.trim())])];
     const matrix = await routeMatrix(locations, masterPostcodes);
     const result = autoAllocate({
       depot,
       drivers,
       vehicles,
+      driverStartLocations: depotByDriver,
+      vehicleStartLocations: depotByVehicle,
       travelMinutes: matrix.travelMinutes,
+      travelDistanceKm: matrix.travelDistanceKm,
       maxDriverShiftMinutes: 900,
       beamWidth: 40,
       jobs: duties.map((d: any) => ({
@@ -53,27 +80,17 @@ export default async function handler(req: any, res: any) {
         currentVehicle: d.vehicle_id
       }))
     });
-    const normalise = (v: string) => v.trim().toLocaleLowerCase("en-GB");
-    const kmFor = (from: string, to: string) => matrix.travelDistanceKm[normalise(from)+"|"+normalise(to)] ?? null;
-    const jobById = new Map(duties.map((d: any) => [String(d.id), d]));
-    const distanceAssignments = result.assignments.map((a: any) => {
-      const job: any = jobById.get(a.jobId);
-      const prior = result.assignments.filter((x: any) => x.vehicle === a.vehicle)
-        .map((x: any) => ({...x, job: jobById.get(x.jobId)}))
-        .filter((x: any) => x.job && job && String(x.job.pickup_time ?? x.job.start_time ?? "00:00") < String(job.pickup_time ?? job.start_time ?? "00:00"))
-        .sort((x: any,y: any) => String(y.job.pickup_time ?? y.job.start_time).localeCompare(String(x.job.pickup_time ?? x.job.start_time)))[0];
-      const from = prior?.job?.destination ?? depot;
-      return {...a, estimatedDeadheadKm: job?.origin ? kmFor(from, job.origin) : null};
-    });
-    const totalDeadheadKm = distanceAssignments.reduce((sum: number, a: any) => sum + (a.estimatedDeadheadKm ?? 0), 0);
+    const distanceAssignments = result.assignments;
+    const totalDeadheadKm = result.totalDeadheadKm;
     return res.json({
       importId,
       mode: "PREVIEW_ONLY",
       note: "Proposed allocation only. Road mileage and travel times use OpenStreetMap road routing via OSRM's standard driving profile, not a coach-restricted routing profile. No driver or vehicle assignments have been changed.",
       routeMatrix: { locationCount: matrix.locationCount, edgeCount: matrix.edgeCount, calculatedEdges: matrix.calculatedEdges, calculatedDistanceEdges: matrix.calculatedDistanceEdges, unresolved: matrix.unresolved, provider: matrix.routingProvider },
       assignments: distanceAssignments,
-      totalDeadheadKm: Number(totalDeadheadKm.toFixed(2)),
-      ...Object.fromEntries(Object.entries(result).filter(([key]) => key !== "assignments"))
+      totalDeadheadKm,
+      resourcePool: { eligibleDrivers: drivers.length, eligibleVehicles: vehicles.length, excludedCheltenhamDrivers: (driverRows ?? []).filter((d:any)=>String(d.depot??"")==="Cheltenham").length, excludedCheltenhamVehicles: excludedCheltenham.size },
+      ...Object.fromEntries(Object.entries(result).filter(([key]) => key !== "assignments" && key !== "totalDeadheadKm"))
     });
   } catch (error) {
     return res.status(400).json({ error: error instanceof Error ? error.message : "Automatic allocation failed" });
