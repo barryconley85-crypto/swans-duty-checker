@@ -32,7 +32,8 @@ export default function AllocationTest(){
  const exportCsv=()=>{
   if(!result)return;
   const rows=[["Booking reference","Driver","Vehicle","Reposition minutes","Status","Reason"]];
-  for(const a of result.assignments??[])rows.push([a.jobId.split("#")[0],a.driver,a.vehicle,String(a.estimatedDeadheadMinutes),"PROPOSED",[a.origin,a.destination,a.pickupTime,a.seats,(a.explanation??[]).join(" | ")].join(" | ")]);\n  for(const a of result.protectedContracts??[])rows.push([a.contract,a.driver,a.vehicle,"","FIXED REGULAR","Protected pairing, "+a.start+" to "+a.finish]);
+  for(const a of result.assignments??[])rows.push([a.jobId.split("#")[0],a.driver,a.vehicle,String(a.estimatedDeadheadMinutes),"PROPOSED",[a.origin,a.destination,a.pickupTime,a.seats,(a.explanation??[]).join(" | ")].join(" | ")]);
+  for(const a of result.protectedContracts??[])rows.push([a.contract,a.driver,a.vehicle,"","FIXED REGULAR","Protected pairing, "+a.start+" to "+a.finish]);
   for(const x of result.unallocated??[])rows.push([x.jobId,"","","","UNALLOCATED",x.reason]);
   const csv=rows.map(row=>row.map(v=>'"'+String(v??"").replace(/"/g,'""')+'"').join(",")).join("\r\n");
   const url=URL.createObjectURL(new Blob(["\\uFEFF",csv],{type:"text/csv;charset=utf-8"}));
