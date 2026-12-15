@@ -177,6 +177,27 @@ async function matrixBatch(edges:Edge[]){
   for(const p of pairs){const seconds=j.durations?.[sources.indexOf(p.from)]?.[destIndex.get(p.to)!];if(seconds!=null)out.set(p.key,Math.ceil(Number(seconds)/60));}
   return out;
 }
+/** OSRM public routing matrix for road distance. Distances are the fastest-road-route distances in metres. */
+async function distanceEdges(edges:Edge[]){
+  const out=new Map<string,number>(),batches:Edge[][]=[];
+  for(let i=0;i<edges.length;i+=20)batches.push(edges.slice(i,i+20));
+  for(const batch of batches){
+    const points:Point[]=[],index=new Map<string,number>();
+    const idx=(p:Point)=>{const k=pointKey(p);if(index.has(k))return index.get(k)!;const n=points.length;points.push(p);index.set(k,n);return n;};
+    const pairs=batch.map(e=>({from:idx(e.from),to:idx(e.to),key:e.key}));
+    const sources=[...new Set(pairs.map(p=>p.from))],destinations=[...new Set(pairs.map(p=>p.to))];
+    try{
+      const u=new URL("https://router.project-osrm.org/table/v1/driving/"+points.map(p=>p.join(",")).join(";"));
+      u.searchParams.set("sources",sources.join(";"));u.searchParams.set("destinations",destinations.join(";"));u.searchParams.set("annotations","distance");
+      const r=await fetchTimeout(u,{headers:{"User-Agent":"Swans-Duty-Checker/1.0"}},12000);
+      if(!r.ok)continue;
+      const j:any=await r.json();if(j.code!=="Ok")continue;
+      const destIndex=new Map(destinations.map((v,i)=>[v,i]));
+      for(const p of pairs){const metres=j.distances?.[sources.indexOf(p.from)]?.[destIndex.get(p.to)!];if(metres!=null)out.set(p.key,Number(metres)/1000);}
+    }catch{}
+  }
+  return out;
+}
 /** Build a complete travel-time matrix for a bounded set of known physical locations.
  * Uses one matrix request first; the existing batched/retry route path is the fallback.
  */
@@ -196,19 +217,20 @@ export async function routeMatrix(locations:string[], master:Record<string,strin
     try{matrix=await matrixBatch(edges)}catch{matrix=new Map<string,number>()}
     if(matrix.size<edges.length){
       const missing=edges.filter(e=>!matrix.has(e.key));
-      if(missing.length){
-        const retry=await routeEdges(missing);
-        for(const [key,value] of retry)matrix.set(key,value);
-      }
+      if(missing.length){const retry=await routeEdges(missing);for(const [key,value] of retry)matrix.set(key,value);}
     }
   }
-  const result:Record<string,number>={};
+  // Mileage is calculated from the same road network and route pairs as journey time.
+  const distances=await distanceEdges(edges);
+  const result:Record<string,number>={},distanceKm:Record<string,number>={};
   for(const from of unique)for(const to of unique){
     const a=points.get(from),b=points.get(to);if(!a||!b)continue;
-    const value=matrix.get(edgeKey(a,b));
-    if(value!==undefined)result[from.trim().toLocaleLowerCase("en-GB")+"|"+to.trim().toLocaleLowerCase("en-GB")]=value;
+    const key=edgeKey(a,b),label=from.trim().toLocaleLowerCase("en-GB")+"|"+to.trim().toLocaleLowerCase("en-GB");
+    const value=matrix.get(key),km=distances.get(key);
+    if(value!==undefined)result[label]=value;
+    if(km!==undefined)distanceKm[label]=Number(km.toFixed(2));
   }
-  return {travelMinutes:result,unresolved:unique.filter(x=>!points.has(x)),locationCount:unique.length,edgeCount:edges.length,calculatedEdges:Object.keys(result).length};
+  return {travelMinutes:result,travelDistanceKm:distanceKm,unresolved:unique.filter(x=>!points.has(x)),locationCount:unique.length,edgeCount:edges.length,calculatedEdges:Object.keys(result).length,calculatedDistanceEdges:Object.keys(distanceKm).length,routingProvider:"OpenStreetMap road network via OSRM (standard driving profile)"};
 }
 
 export async function routeEdges(edges:Edge[]){
