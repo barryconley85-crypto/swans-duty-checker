@@ -37,8 +37,8 @@ export default function AllocationTest(){
    <div><Lock/><span>Protected pairings</span><b>{fixedContracts.length}</b></div>
   </div>
   <article className="allocation-panel allocation-test-notes">
-   <div className="allocation-panel-title"><div><label>RUN THE OPTIMISER</label><h2>Generate the suggested allocation</h2></div><button type="button" onClick={run} disabled={busy}><Play size={15}/>{busy?"Running allocation…":"Run allocation"}</button></div>
-   <p className="allocation-help">Uses the imported Daily Orders, the 9 November driver availability, protected regular pairings and active Swans fleet. Cleaning and named Arcadia/Stewarts subcontract work are excluded. No assignments are written back to Coach Manager.</p>
+   <div className="allocation-panel-title"><div><label>RUN THE OPTIMISER</label><h2>Generate the suggested allocation</h2></div><button type="button" onClick={()=>run()} disabled={busy}><Play size={15}/>{busy?"Running allocation…":"Run latest imported file"}</button></div>
+   <p className="allocation-help">Select the Daily Orders CSV for Monday 9 November 2026. The run uses the saved availability, protected regular pairings and active Swans fleet. Cleaning and named Arcadia/Stewarts subcontract work are excluded. No assignments are written back to Coach Manager.</p><label className="upload">Choose Daily Orders CSV<input type="file" accept=".csv,text/csv" disabled={busy} onChange={e=>{const f=e.target.files?.[0];if(f)run(f);e.currentTarget.value="";}}/></label>
    {error&&<div className="allocation-warning"><AlertTriangle size={17}/><div><b>Allocation could not run</b><p>{error}</p></div></div>}
    {result&&<>
     <div className="allocation-kpis">
