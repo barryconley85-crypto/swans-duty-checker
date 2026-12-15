@@ -9,7 +9,7 @@ export default function AllocationTest(){
  const [error,setError]=useState("");
  const available=useMemo(()=>testAvailability.filter(x=>x.status==="AVAILABLE"),[]);
  const unavailable=useMemo(()=>testAvailability.filter(x=>x.status==="UNAVAILABLE"),[]);
- const run=async()=>{
+ const run=async(file?:File)=>{
   setBusy(true);setError("");setResult(null);
   try{
    const dr=await fetch("/api/duties?ts="+Date.now(),{cache:"no-store"});
@@ -37,7 +37,7 @@ export default function AllocationTest(){
    <div><Lock/><span>Protected pairings</span><b>{fixedContracts.length}</b></div>
   </div>
   <article className="allocation-panel allocation-test-notes">
-   <div className="allocation-panel-title"><div><label>RUN THE OPTIMISER</label><h2>Generate the suggested allocation</h2></div><button type="button" onClick={()=>run()} disabled={busy}><Play size={15}/>{busy?"Running allocation…":"Run latest imported file"}</button></div>
+   <div className="allocation-panel-title"><div><label>RUN THE OPTIMISER</label><h2>Generate the suggested allocation</h2></div><button type="button" onClick={()=>run()} disabled={busy}><Play size={15}/>{busy?"Running allocation…":"Run allocation"}</button></div>
    <p className="allocation-help">Select the Daily Orders CSV for Monday 9 November 2026. The run uses the saved availability, protected regular pairings and active Swans fleet. Cleaning and named Arcadia/Stewarts subcontract work are excluded. No assignments are written back to Coach Manager.</p><label className="upload">Choose Daily Orders CSV<input type="file" accept=".csv,text/csv" disabled={busy} onChange={e=>{const f=e.target.files?.[0];if(f)run(f);e.currentTarget.value="";}}/></label>
    {error&&<div className="allocation-warning"><AlertTriangle size={17}/><div><b>Allocation could not run</b><p>{error}</p></div></div>}
    {result&&<>
@@ -48,7 +48,7 @@ export default function AllocationTest(){
      <div><span>Excluded</span><b>{result.excludedRows}</b></div>
     </div>
     <div className="allocation-panel-title"><div><label>PROPOSED OUTPUT</label><h2>Job, driver and vehicle</h2></div><button type="button" onClick={exportCsv}><Download size={15}/> Export CSV</button></div>
-    <div className="allocation-preview-table"><table><thead><tr><th>Booking</th><th>Suggested driver</th><th>Vehicle</th><th>Reposition</th></tr></thead><tbody>{(result.assignments??[]).map((a:any)=><tr key={a.jobId}><td>{a.jobId}</td><td>{a.driver}</td><td>{a.vehicle}</td><td>{a.estimatedDeadheadMinutes} min</td></tr>)}</tbody></table></div>
+    <div className="allocation-preview-table"><table><thead><tr><th>Booking</th><th>Pickup</th><th>Destination</th><th>Time</th><th>Pax</th><th>Suggested driver</th><th>Vehicle</th><th>Reposition</th></tr></thead><tbody>{(result.assignments??[]).map((a:any)=><tr key={a.jobId}><td>{a.jobId.split("#")[0]}</td><td>{a.origin}</td><td>{a.destination}</td><td>{a.pickupTime||a.startTime}</td><td>{a.seats??"?"}</td><td>{a.driver}</td><td>{a.vehicle}</td><td>{a.estimatedDeadheadMinutes} min</td></tr>)}</tbody></table></div>
     {(result.unallocated??[]).length>0&&<><h3>Jobs with no safe suggested allocation</h3><div className="allocation-preview-issues">{result.unallocated.map((x:any)=><div key={x.jobId}><b>{x.jobId}</b><span>{x.reason}</span></div>)}</div></>}
     <p className="allocation-help">{result.note}</p>
     <p className="allocation-help">{result.protectedRowsNote}</p>
