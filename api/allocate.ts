@@ -53,12 +53,27 @@ export default async function handler(req: any, res: any) {
         currentVehicle: d.vehicle_id
       }))
     });
+    const normalise = (v: string) => v.trim().toLocaleLowerCase("en-GB");
+    const kmFor = (from: string, to: string) => matrix.travelDistanceKm[normalise(from)+"|"+normalise(to)] ?? null;
+    const jobById = new Map(duties.map((d: any) => [String(d.id), d]));
+    const distanceAssignments = result.assignments.map((a: any) => {
+      const job: any = jobById.get(a.jobId);
+      const prior = result.assignments.filter((x: any) => x.vehicle === a.vehicle)
+        .map((x: any) => ({...x, job: jobById.get(x.jobId)}))
+        .filter((x: any) => x.job && job && String(x.job.pickup_time ?? x.job.start_time ?? "00:00") < String(job.pickup_time ?? job.start_time ?? "00:00"))
+        .sort((x: any,y: any) => String(y.job.pickup_time ?? y.job.start_time).localeCompare(String(x.job.pickup_time ?? x.job.start_time)))[0];
+      const from = prior?.job?.destination ?? depot;
+      return {...a, estimatedDeadheadKm: job?.origin ? kmFor(from, job.origin) : null};
+    });
+    const totalDeadheadKm = distanceAssignments.reduce((sum: number, a: any) => sum + (a.estimatedDeadheadKm ?? 0), 0);
     return res.json({
       importId,
       mode: "PREVIEW_ONLY",
-      note: "This is a proposed allocation only. No driver or vehicle assignments have been changed in the database.",
-      routeMatrix: { locationCount: matrix.locationCount, edgeCount: matrix.edgeCount, calculatedEdges: matrix.calculatedEdges, unresolved: matrix.unresolved },
-      ...result
+      note: "Proposed allocation only. Road mileage and travel times use OpenStreetMap road routing via OSRM's standard driving profile, not a coach-restricted routing profile. No driver or vehicle assignments have been changed.",
+      routeMatrix: { locationCount: matrix.locationCount, edgeCount: matrix.edgeCount, calculatedEdges: matrix.calculatedEdges, calculatedDistanceEdges: matrix.calculatedDistanceEdges, unresolved: matrix.unresolved, provider: matrix.routingProvider },
+      assignments: distanceAssignments,
+      totalDeadheadKm: Number(totalDeadheadKm.toFixed(2)),
+      ...Object.fromEntries(Object.entries(result).filter(([key]) => key !== "assignments"))
     });
   } catch (error) {
     return res.status(400).json({ error: error instanceof Error ? error.message : "Automatic allocation failed" });
