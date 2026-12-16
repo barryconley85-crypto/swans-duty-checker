@@ -1,6 +1,5 @@
 import { useState } from "react";
 import { AlertTriangle, Lock, Download, BusFront } from "lucide-react";
-import { fixedContracts } from "./lib/allocationTestData";
 
 type Result = any;
 export default function AllocationTest(){
@@ -41,7 +40,7 @@ export default function AllocationTest(){
   <header className="allocation-test-head"><div><label>OPERATIONS PLANNING / TEST ENVIRONMENT</label><h1>Fleet allocation run</h1><p>{result?.testDate ? `Service date ${result.testDate}` : "Select a Daily Orders file to begin"} · Vehicle-only allocation</p></div><span className="test-chip">PROPOSAL ONLY</span></header>
   <div className="allocation-kpis">
    <div><BusFront/><span>Fleet vehicles</span><b>{result?.availableVehicles ?? "Not loaded"}</b></div>
-   <div><Lock/><span>Protected vehicle commitments</span><b>{fixedContracts.length}</b></div>
+   <div><Lock/><span>Protected vehicle commitments</span><b>{result ? (result.fixedContractRows??0) : "Not loaded"}</b></div>
   </div>
   <article className="allocation-panel allocation-test-notes">
    <div className="allocation-panel-title"><div><label>RUN THE OPTIMISER</label><h2>Generate the suggested allocation</h2></div><span className="test-chip">{busy?"RUNNING…":"UPLOAD TO RUN"}</span></div>
@@ -59,8 +58,8 @@ export default function AllocationTest(){
     {(result.duplicateReview??[]).length>0&&<><h3>Duplicate booking references to verify</h3><div className="allocation-preview-issues">{result.duplicateReview.map((x:any)=><div key={x.bookingReference}><b>{x.bookingReference}</b><span>{x.rowCount} source rows · Vehicles: {(x.vehicles??[]).join(", ")||"not recorded"} · Drivers: {(x.drivers??[]).join(", ")||"not recorded"} · Passenger counts: {(x.passengerCounts??[]).join(", ")||"not recorded"}. Check whether these are genuine multi-vehicle bookings or duplicate export rows. Do not remove automatically.</span></div>)}</div></>}
     {(result.unallocated??[]).length>0&&<><h3>Jobs with no safe suggested allocation</h3><div className="allocation-preview-issues">{result.unallocated.map((x:any)=><div key={x.jobId}><b>{x.jobId}</b><span>{x.reason}</span></div>)}</div></>}
     <p className="allocation-help">{result.note}</p>
-    <h3>Protected regular pairings</h3><div className="allocation-preview-table"><table><thead><tr><th>Contract</th><th>Protected vehicle</th><th>Time</th></tr></thead><tbody>{(result.protectedContracts??[]).map((x:any)=><tr key={x.contract}><td>{x.contract}</td><td>{x.vehicle}</td><td>{x.start} to {x.finish}</td></tr>)}</tbody></table></div><p className="allocation-help">Protected vehicles are reserved for their actual regular journey windows. Other work can be fitted around those commitments where time, capacity and route checks allow.</p>
-    <p className="allocation-help">Route coverage: {result.routeMatrix?.calculatedEdges??0}/{result.routeMatrix?.edgeCount??0} route pairs calculated. Unresolved locations: {result.routeMatrix?.unresolved?.length??0}. Treat unresolved jobs as requiring manual review.</p>
+    <h3>Master contract pairings</h3><p className="allocation-help">These are read from the live Master Contracts register. Only complete records with a regular vehicle and AM/PM times can be considered for protection. This test currently displays them for review and does not reserve a vehicle until the route and service matching rules are verified.</p><div className="allocation-preview-table"><table><thead><tr><th>Contract / service</th><th>Regular driver</th><th>Regular vehicle</th><th>AM arrival</th><th>PM finish</th><th>Status</th></tr></thead><tbody>{(result.protectedContracts??[]).map((x:any)=><tr key={x.serviceCode}><td>{x.contract} / {x.service} ({x.serviceCode})</td><td>{x.driver||"Not set"}</td><td>{x.vehicle||"Not set"}</td><td>{x.start||"Not set"}</td><td>{x.finish||"Not set"}</td><td>{x.status}</td></tr>)}</tbody></table></div><h3>Older seeded pairings requiring confirmation</h3><p className="allocation-help">These 21 entries came from an earlier test dataset. They are shown for reconciliation only and are not treated as confirmed commitments or used to block vehicles.</p><div className="allocation-preview-issues">{(result.legacyPairingsForReview??[]).map((x:any)=><div key={x.contract+"-"+x.vehicle}><b>{x.contract}</b><span>{x.driver} · {x.vehicle} · {x.start} to {x.finish} · Requires confirmation against the current Master Contracts register.</span></div>)}</div>
+    <p className="allocation-help">Master pairings configured: {result.fixedContractRows??0}; incomplete protected records: {result.unmatchedFixedRows??0}. Route coverage: {result.routeMatrix?.calculatedEdges??0}/{result.routeMatrix?.edgeCount??0} route pairs calculated. Unresolved locations: {result.routeMatrix?.unresolved?.length??0}. Treat unresolved jobs as requiring manual review.</p>
    </>}
   </article>
  </section>;

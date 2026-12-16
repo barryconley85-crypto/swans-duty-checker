@@ -1,6 +1,7 @@
 import { createClient } from "@supabase/supabase-js";
 import { autoAllocateVehicles } from "../src/lib/autoAllocation.js";
 import { routeMatrix } from "./routes.js";
+import { fixedContracts as legacyPairings } from "../src/lib/allocationTestData.js";
 
 const depot = "Swans Travel, Broadgate, Chadderton, OL9 9XA";
 const parseCsv = (text:string) => {
@@ -23,11 +24,12 @@ export default async function handler(req:any,res:any){
   if(!url||!pub||!internal)return res.status(503).json({error:"Supabase is not configured"});
   const {importId,testDate:requestedDate}=req.body??{};if(!importId)return res.status(400).json({error:"Upload the Daily Orders CSV first"});
   const db=createClient(url,pub,{global:{headers:{"x-duty-checker-key":internal}}});
-  const [{data:imp,error:ie},{data:fleet,error:fe}]=await Promise.all([
+  const [{data:imp,error:ie},{data:fleet,error:fe},{data:masterRows,error:me}]=await Promise.all([
    db.from("duty_imports").select("filename,raw_text").eq("id",importId).single(),
-   db.from("vehicles").select("registration,capacity,active,depot").eq("active",true).eq("depot","Swans")
+   db.from("vehicles").select("registration,capacity,active,depot").eq("active",true).eq("depot","Swans"),
+   db.from("master_contracts").select("*").eq("active",true).order("contract_name").order("service_code")
   ]);
-  if(ie)throw ie;if(fe)throw fe;
+  if(ie)throw ie;if(fe)throw fe;if(me)throw me;
   if(!imp?.raw_text)throw new Error("The uploaded source CSV is unavailable. Please upload the Daily Orders file again.");
   const rows=parseCsv(imp.raw_text);
   const availableDates=[...new Set(rows.map(r=>day(r.startdatetime)).filter(Boolean))] as string[];
@@ -38,7 +40,14 @@ export default async function handler(req:any,res:any){
   if(!dated.length)throw new Error(`No jobs dated ${targetDate} were found in this file.`);
   const removed=dated.filter((r:any)=>isExcluded(r));
   const candidates=dated.filter((r:any)=>!isExcluded(r));
-  const fixedRows:any[]=[];
+  const fixedRows:any[]=(masterRows??[]).filter((r:any)=>r.protected).map((r:any)=>({
+   contract:r.contract_name,service:r.service_name,serviceCode:r.service_code,
+   driver:r.regular_driver||null,vehicle:r.regular_vehicle||null,
+   start:r.am_arrival_time||null,finish:r.pm_finish_time||null,
+   startArea:r.start_area||null,finishArea:r.finish_area||null,
+   status:r.regular_vehicle&&r.am_arrival_time&&r.pm_finish_time?"CONFIGURED":"INCOMPLETE",
+   active:r.active,protected:r.protected,operatingDays:r.operating_days??[]
+  }));
   const vehicleMap=new Map<string,{registration:string;capacity:number|null}>((fleet??[]).map((v:any)=>[normaliseRegistration(v.registration),{registration:String(v.registration).trim(),capacity:v.capacity==null?null:Number(v.capacity)}]));
   const vehicles=[...vehicleMap.values()].map((v:any)=>({id:v.registration,capacity:v.capacity}));
   const floatingJobs=candidates.map((r:any,i:number)=>({
@@ -89,9 +98,10 @@ export default async function handler(req:any,res:any){
    candidateJobs:jobs.length,availableVehicles:vehicles.length,circuitLockedRows:0,
    exclusions:removed.map((r:any)=>({booking:r.bookingid,origin:r.pickuppoint,destination:r.destination,company:r.company,reason:"Cleaning or named subcontracted work excluded"})),
    baselineAssignments:dated.map((r:any)=>({booking:r.bookingid,vehicle:r.vehicleid||null,driver:r.drivername||null,passengers:Number(r.seats)||null})),
-   unmatchedFixedRows:0,
+   unmatchedFixedRows:fixedRows.filter((x:any)=>x.status!=="CONFIGURED").length,
+   protectedContracts:fixedRows,
+   legacyPairingsForReview:legacyPairings.map((x:any)=>({...x,status:"LEGACY_SEED_REQUIRES_CONFIRMATION",applied:false})),
    duplicateReview:[...duplicateGroups.entries()].filter(([,group])=>group.length>1).map(([bookingReference,group])=>({bookingReference,rowCount:group.length,vehicles:[...new Set(group.map(x=>x.vehicleid).filter(Boolean))],drivers:[...new Set(group.map(x=>x.drivername).filter(Boolean))],passengerCounts:[...new Set(group.map(x=>Number(x.seats)||null))]})),
-   protectedContracts:[],
    assignments,
    unallocated,
    note:"Proposal only. No assignments have been written to Coach Manager. Existing vehicle allocations are retained where they pass capacity, timing and route checks. Any proposed change is identified in the assignment explanation. Driver allocation and statutory driver-hours checks are not performed by this vehicle-only test.",
