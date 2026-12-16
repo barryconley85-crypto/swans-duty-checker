@@ -73,7 +73,7 @@ const normalise = (value: string) => value.trim().toLocaleLowerCase("en-GB");
 const routeKey = (from: string, to: string) => `${normalise(from)}|${normalise(to)}`;
 const getTravel = (input: AutoAllocationInput, from: string, to: string) => {
   const value = input.travelMinutes[routeKey(from, to)];
-  return Number.isFinite(value) && value >= 0 ? value : null;
+  return value != null && Number.isFinite(value) && value >= 0 ? value : null;
 };
 const getDistance = (input: AutoAllocationInput, from: string, to: string) => {
   const value = input.travelDistanceKm?.[routeKey(from, to)];
@@ -166,7 +166,7 @@ export function autoAllocate(input: AutoAllocationInput): AutoAllocationResult {
   if (!drivers.length || !vehicles.length) {
     return {
       assignments: [], unallocated: [...invalid, ...safeJobs.map(j => ({ jobId: j.id, reason: "No usable driver or vehicle pool was supplied." }))],
-      totalDeadheadMinutes: 0, changedDriverCount: 0, changedVehicleCount: 0, complete: false,
+      totalDeadheadMinutes: 0, totalDeadheadKm: 0, changedDriverCount: 0, changedVehicleCount: 0, complete: false,
       notes: ["Automatic allocation needs a known driver pool, vehicle pool and route-time estimates."]
     };
   }
@@ -192,6 +192,7 @@ export function autoAllocate(input: AutoAllocationInput): AutoAllocationResult {
             `vehicle "${vehicle.id}"`, false, input.vehicleStartLocations?.[vehicle.id]);
           if (!vehicleCheck.ok) { rejectionReasons.push(vehicleCheck.reason); continue; }
 
+          const jobOrigin = job.origin!;
           const next = cloneState(state);
           const driverKey = normalise(driver), vehicleKey = normalise(vehicle.id);
           const changes = Number(Boolean(job.currentDriver && normalise(job.currentDriver) !== driverKey)) +
@@ -200,9 +201,9 @@ export function autoAllocate(input: AutoAllocationInput): AutoAllocationResult {
             jobId: job.id, driver, vehicle: vehicle.id,
             // Dead mileage/time is a vehicle movement. The driver and coach travel together, so do not count the same reposition twice.
             estimatedDeadheadMinutes: vehicleCheck.deadhead,
-            estimatedDeadheadKm: getDistance(input, state.vehicleLast.get(vehicleKey)?.destination ?? input.vehicleStartLocations?.[vehicle.id] ?? input.depot, job.origin),
+            estimatedDeadheadKm: getDistance(input, state.vehicleLast.get(vehicleKey)?.destination ?? input.vehicleStartLocations?.[vehicle.id] ?? input.depot, jobOrigin),
             explanation: [
-              `Driver reposition: ${driverCheck.deadhead} min from ${state.driverLast.get(driverKey)?.destination ?? input.depot} to ${job.origin}`,
+              `Driver reposition: ${driverCheck.deadhead} min from ${state.driverLast.get(driverKey)?.destination ?? input.depot} to ${jobOrigin}`,
               `Vehicle reposition: ${vehicleCheck.deadhead} min from ${state.vehicleLast.get(vehicleKey)?.destination ?? input.depot} to ${job.origin}`,
               job.seats != null && vehicle.capacity != null ? `Capacity: ${vehicle.capacity} seats for ${job.seats} passengers` : "Capacity not verified because passenger or vehicle capacity is missing"
             ]
@@ -211,7 +212,7 @@ export function autoAllocate(input: AutoAllocationInput): AutoAllocationResult {
           next.vehicleLast.set(vehicleKey, job);
           if (!next.driverFirstStart.has(driverKey)) next.driverFirstStart.set(driverKey, job.shiftStart);
           next.deadhead += vehicleCheck.deadhead;
-          next.deadheadKm += getDistance(input, state.vehicleLast.get(vehicleKey)?.destination ?? input.depot, job.origin) ?? 0;
+          next.deadheadKm += getDistance(input, state.vehicleLast.get(vehicleKey)?.destination ?? input.depot, jobOrigin) ?? 0;
           next.changes += changes;
           expanded.push(next);
         }
