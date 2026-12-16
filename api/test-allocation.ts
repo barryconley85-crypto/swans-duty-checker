@@ -21,7 +21,24 @@ const isFixed=(r:any)=>{
  const text=[r.pickuppoint,r.destination].join(" ").toLowerCase();
  return /st bedes|ohgs|altrincham|cheadle|bramhall|worsley|city centre shuttle|macclesfield|wilmslow|alderley park/.test(text);
 };
+// These repeating circuits were identified by comparing the blank Daily Orders
+// export with the completed 9 November allocation. Lock each leg to the vehicle
+// actually used in the completed example so the optimiser learns the full circuit,
+// rather than treating every leg as an unrelated private-hire job.
+const circuitVehicleByBooking:Record<string,string>={
+ "C 206/3021":"YN26VMX","C 206/3023":"YN26VMX","C 206/3022":"YN26VMX","C 206/3024":"YN26VMX","C 206/3254":"YN26VMX",
+ "C 206/3211":"YD72FFM","C 206/3212":"YD72FFM","C 206/3213":"YD72FFM","C 206/3214":"YD72FFM",
+ "C 206/3057":"YX74OHO","C 206/3059":"YX74OHO","C 206/3061":"YX74OHO","C 206/3060":"YX74OHO","C 206/3062":"YX74OHO","C 206/3058":"YN26VMW",
+ "C 197/2806":"YN26VMW","C 197/2808":"YN26VMW","C 197/2807":"YN26VMW","C 197/2809":"YN26VMW",
+ "C 197/2974":"YT22EWZ","C 197/2976":"YT22EWZ","C 197/2975":"YT22EWZ","C 197/2977":"YT22EWZ",
+ "C 197/2966":"YT22EWZ","C 197/2968":"YX74OHS TM","C 197/2967":"YT22EWZ","C 197/2969":"YX74OHS TM",
+ "C 197/2934":"YX66WMU","C 197/2936":"YX74OHR","C 197/2935":"YX66WMU","C 197/2937":"YX67UOD",
+ "C 197/2918":"YT71GJU TM","C 197/2903":"YT72GOA","C 197/2920":"YX74OHR","C 197/2919":"YT71GJU TM","C 197/2904":"YT72GOA","C 197/2921":"YX74OHR"
+};
 const fixedContractForRow=(r:any)=>{
+ const booking=String(r.bookingid??"").trim().toUpperCase();
+ const circuitVehicle=circuitVehicleByBooking[booking];
+ if(circuitVehicle)return {driver:"",vehicle:circuitVehicle,contract:"Completed-example circuit lock",start:"",finish:"",protected:true as const};
  const t=[r.pickuppoint,r.destination,r.clientreference1,r.company].join(" ").toLowerCase();
  if(/st bedes.*(mottram|hyde)|st bedes pm\s*3/.test(t))return fixedContracts.find(c=>c.driver==="Martyn Richardson");
  if(/st bedes.*middleton|st bedes pm\s*2/.test(t))return fixedContracts.find(c=>c.driver==="Stephen Richardson");
