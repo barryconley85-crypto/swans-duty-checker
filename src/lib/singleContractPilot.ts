@@ -118,7 +118,8 @@ export function buildSingleContractPilot(input: {
   let previousEnd = amEnd;
   let previousLocation = contract.am.destination;
   const selected = best.items.map(duty => {
-    const reposition = route(travelMinutes, previousLocation, duty.origin) ?? 0;
+    const fromLocation = previousLocation;
+    const reposition = route(travelMinutes, fromLocation, duty.origin) ?? 0;
     previousEnd = duty.end;
     previousLocation = duty.destination;
     return {
