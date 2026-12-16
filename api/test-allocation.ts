@@ -14,6 +14,8 @@ const clock=(v:string)=>{const m=String(v??"").match(/(?:^|\s)(\d{1,2}):(\d{2})(
 const addMinutes=(value:string,minutes:number)=>{const [h,m]=value.split(":").map(Number);const total=((h*60+m+minutes)%1440+1440)%1440;return String(Math.floor(total/60)).padStart(2,"0")+":"+String(total%60).padStart(2,"0");};
 const subtractMinutes=(value:string,minutes:number)=>addMinutes(value,-minutes);
 const day=(v:string)=>{const m=String(v??"").match(/^(\d{1,2})\/(\d{1,2})\/(\d{4})/);return m?m[1].padStart(2,"0")+"/"+m[2].padStart(2,"0")+"/"+m[3]:null;};
+const normaliseRegistration=(value:string)=>String(value??"").toUpperCase().trim().replace(/[ ]+(TM|CH)$/,"").replace(/[^A-Z0-9]/g,"");
+const isExcluded=(r:any)=>/cleaning/i.test([r.pickuppoint,r.destination,r.clientreference1,r.clientreference2].filter(Boolean).join(" "))||/stewarts/i.test(String(r.company??""));
 export default async function handler(req:any,res:any){
  try{
   if(req.method!=="POST")return res.status(405).json({error:"POST required"});
@@ -34,19 +36,18 @@ export default async function handler(req:any,res:any){
   if(availableDates.length>1&&!requestedDate)throw new Error("This file contains multiple service dates. Select the date to test.");
   const dated=rows.filter(r=>day(r.startdatetime)===targetDate);
   if(!dated.length)throw new Error(`No jobs dated ${targetDate} were found in this file.`);
-  const remaining=dated;
-  const candidates=remaining;
-  const removed:any[]=[];
+  const removed=dated.filter((r:any)=>isExcluded(r));
+  const candidates=dated.filter((r:any)=>!isExcluded(r));
   const fixedRows:any[]=[];
-  const vehicleMap=new Map<string,number|null>((fleet??[]).map((v:any)=>[String(v.registration).trim(),v.capacity==null?null:Number(v.capacity)]));
-  const vehicles=[...vehicleMap.entries()].map(([id,capacity])=>({id,capacity}));
+  const vehicleMap=new Map<string,{registration:string;capacity:number|null}>((fleet??[]).map((v:any)=>[normaliseRegistration(v.registration),{registration:String(v.registration).trim(),capacity:v.capacity==null?null:Number(v.capacity)}]));
+  const vehicles=[...vehicleMap.values()].map((v:any)=>({id:v.registration,capacity:v.capacity}));
   const floatingJobs=candidates.map((r:any,i:number)=>({
    id:String(r.bookingid||"NO-BOOKING")+"#FLOAT#"+(i+1),
    startTime:clock(r.startdatetime),pickupTime:clock(r.pickupdatetime),
    endTime:clock(r.finishdatetime)||clock(r.backdatetime)||clock(r.leavedatetime)||clock(r.arrivaldatetime),
    origin:r.pickuppoint||null,destination:r.destination||null,
    seats:Number(r.seats)||null,
-   currentVehicle:r.vehicleid||null,
+   currentVehicle:vehicleMap.get(normaliseRegistration(r.vehicleid))?.registration||null,
    currentDriver:r.drivername||null
   }));
   const protectedJobs:any[]=[];
@@ -76,19 +77,23 @@ export default async function handler(req:any,res:any){
   }
   const result=autoAllocateVehicles({depot,vehicles,travelMinutes:matrix.travelMinutes,jobs});
   const sourceById=new Map<string,any>(); floatingJobs.forEach((j:any,i:number)=>sourceById.set(j.id,candidates[i]));
-  const assignments=result.assignments.map((a:any)=>{const d:any=sourceById.get(a.jobId);return {...a,bookingReference:d?.bookingid??d?.clientreference1??a.jobId,origin:d?.pickuppoint??"",destination:d?.destination??"",pickupTime:clock(d?.pickupdatetime)||clock(d?.startdatetime)||"",passengers:Number(d?.seats)||null,originalVehicle:d?.vehicleid||null,originalDriver:d?.drivername||null};});
-  const unallocated=result.unallocated.map((x:any)=>{const d:any=sourceById.get(x.jobId);return {...x,bookingReference:d?.bookingid??d?.clientreference1??x.jobId,origin:d?.pickuppoint??"",destination:d?.destination??"",pickupTime:clock(d?.pickupdatetime)||clock(d?.startdatetime)||"",passengers:Number(d?.seats)||null};});
+  const duplicateGroups=new Map<string,any[]>();
+  for(const r of candidates){const key=String(r.bookingid||"").trim();if(key){const group=duplicateGroups.get(key)||[];group.push(r);duplicateGroups.set(key,group);}}
+  const duplicateFlags=(d:any)=>{const group=duplicateGroups.get(String(d?.bookingid||"").trim())||[];if(group.length<2)return [];const vehicles=[...new Set(group.map(x=>normaliseRegistration(x.vehicleid)).filter(Boolean))];const drivers=[...new Set(group.map(x=>String(x.drivername||"").trim()).filter(Boolean))];return [vehicles.length>1?"Booking reference appears against multiple vehicles, verify whether multiple coaches are required.":"Booking reference appears more than once, verify duplicate rows or driver split.",...(drivers.length>1?["Multiple driver names are recorded against this booking reference."]:[])];};
+  const capacityFor=(vehicle:string|null|undefined)=>vehicleMap.get(normaliseRegistration(vehicle||""))?.capacity??null;
+  const assignments=result.assignments.map((a:any)=>{const d:any=sourceById.get(a.jobId);const passengers=Number(d?.seats)||null;const capacity=capacityFor(a.vehicle);return {...a,bookingReference:d?.bookingid??d?.clientreference1??a.jobId,origin:d?.pickuppoint??"",destination:d?.destination??"",pickupTime:clock(d?.pickupdatetime)||clock(d?.startdatetime)||"",passengers,seats:passengers,vehicleCapacity:capacity,spareSeats:passengers!=null&&capacity!=null?capacity-passengers:null,originalVehicle:d?.vehicleid||null,originalDriver:d?.drivername||null,reviewFlags:duplicateFlags(d)};});
+  const unallocated=result.unallocated.map((x:any)=>{const d:any=sourceById.get(x.jobId);const passengers=Number(d?.seats)||null;return {...x,bookingReference:d?.bookingid??d?.clientreference1??x.jobId,origin:d?.pickuppoint??"",destination:d?.destination??"",pickupTime:clock(d?.pickupdatetime)||clock(d?.startdatetime)||"",passengers,seats:passengers,originalVehicle:d?.vehicleid||null,originalDriver:d?.drivername||null,reviewFlags:duplicateFlags(d)};});
   return res.json({
    mode:"TEST_DAY_PROPOSAL_ONLY",testDate:targetDate,sourceFilename:imp.filename,
    sourceRows:rows.length,datedRows:dated.length,excludedRows:removed.length,fixedContractRows:0,
    candidateJobs:jobs.length,availableVehicles:vehicles.length,circuitLockedRows:0,
    exclusions:removed.map((r:any)=>({booking:r.bookingid,origin:r.pickuppoint,destination:r.destination,company:r.company,reason:"Cleaning or named subcontracted work excluded"})),
    baselineAssignments:dated.map((r:any)=>({booking:r.bookingid,vehicle:r.vehicleid||null,driver:r.drivername||null,passengers:Number(r.seats)||null})),
-   unmatchedFixedRows:0,
+   unmatchedFixedRows:0,\n   duplicateReview:[...duplicateGroups.entries()].filter(([,group])=>group.length>1).map(([bookingReference,group])=>({bookingReference,rowCount:group.length,vehicles:[...new Set(group.map(x=>x.vehicleid).filter(Boolean))],drivers:[...new Set(group.map(x=>x.drivername).filter(Boolean))],passengerCounts:[...new Set(group.map(x=>Number(x.seats)||null))]})),
    protectedContracts:[],
    assignments,
    unallocated,
-   note:"Proposal only. No assignments have been written to Coach Manager. Existing vehicle and driver fields are included as the comparison baseline, not treated as fixed allocations.",
+   note:"Proposal only. No assignments have been written to Coach Manager. Existing vehicle allocations are retained where they pass capacity, timing and route checks. Any proposed change is identified in the assignment explanation. Driver allocation and statutory driver-hours checks are not performed by this vehicle-only test.",
    routeMatrix:{locationCount:matrix.locationCount,edgeCount:matrix.edgeCount,calculatedEdges:matrix.calculatedEdges,unresolved:matrix.unresolved},
    ...{totalDeadheadMinutes:result.totalDeadheadMinutes,complete:result.complete,notes:result.notes}
   });

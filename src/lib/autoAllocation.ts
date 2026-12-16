@@ -330,6 +330,9 @@ export function autoAllocateVehicles(input: {
       viable.push({ vehicle, deadhead: check.deadhead });
     }
     viable.sort((a,b) => {
+      const aIsOriginal = Boolean(job.currentVehicle && normalise(a.vehicle.id) === normalise(job.currentVehicle));
+      const bIsOriginal = Boolean(job.currentVehicle && normalise(b.vehicle.id) === normalise(job.currentVehicle));
+      if (aIsOriginal !== bIsOriginal) return aIsOriginal ? -1 : 1;
       const aPrev = lastByVehicle.get(normalise(a.vehicle.id));
       const bPrev = lastByVehicle.get(normalise(b.vehicle.id));
       const aFree = aPrev ? forwardSpan(aPrev.end, job.start) : forwardSpan(job.shiftStart + 30, job.start);
@@ -348,6 +351,7 @@ export function autoAllocateVehicles(input: {
       explanation: [
         `Vehicle reposition: ${chosen.deadhead} min from ${lastByVehicle.get(normalise(chosen.vehicle.id))?.destination ?? input.depot} to ${job.origin}`,
         `Capacity: ${chosen.vehicle.capacity} seats for ${job.seats} passengers`,
+        ...(job.currentVehicle && normalise(chosen.vehicle.id) === normalise(job.currentVehicle) ? [`Existing allocation retained: ${job.currentVehicle}`] : job.currentVehicle ? [`Existing allocation changed from ${job.currentVehicle} to ${chosen.vehicle.id} after the original allocation failed a check or another option was required.`] : ["No existing vehicle allocation was supplied."]),
         ...(job.protected ? ["Protected regular commitment, nominated vehicle retained."] : [])
       ]
     });
