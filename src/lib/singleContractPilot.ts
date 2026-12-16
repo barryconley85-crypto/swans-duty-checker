@@ -27,7 +27,7 @@ export type PilotPlan = {
 };
 
 const minutes = (value: string): number | null => {
-  const match = value.match(/^(\\d{1,2}):(\\d{2})$/);
+  const match = value.match(/^(\d{1,2}):(\d{2})$/);
   if (!match) return null;
   const h = Number(match[1]), m = Number(match[2]);
   return h < 24 && m < 60 ? h * 60 + m : null;
@@ -80,10 +80,12 @@ export function buildSingleContractPilot(input: {
   const limit = input.searchLimit ?? 20000;
   const walk = (index: number, chosen: typeof valid, from: string, availableAt: number, deadhead: number, productive: number) => {
     if (++visited > limit) return;
-    const score = productive - deadhead;
+    const returnLeg = route(travelMinutes, from, contract.pm.origin);
+    const canFinish = returnLeg !== null && availableAt + returnLeg <= pmStart;
+    const score = productive - deadhead - (returnLeg ?? 0);
     const bestScore = best.productive - best.deadhead;
-    if (score > bestScore || (score === bestScore && chosen.length > best.items.length)) {
-      best = { items: [...chosen], deadhead, productive };
+    if (canFinish && (score > bestScore || (score === bestScore && chosen.length > best.items.length))) {
+      best = { items: [...chosen], deadhead: deadhead + returnLeg, productive };
     }
     for (let i = index; i < valid.length && visited <= limit; i++) {
       const duty = valid[i];
@@ -124,7 +126,7 @@ export function buildSingleContractPilot(input: {
       origin: duty.origin, destination: duty.destination,
       passengers: duty.passengers, currentVehicle: duty.currentVehicle,
       repositionMinutes: reposition,
-      explanation: `From ${previousLocation === duty.destination ? duty.origin : previousLocation}: ${reposition} min reposition, then duty ${duty.startTime} to ${duty.endTime}.`
+      explanation: `From ${fromLocation}: ${reposition} min reposition, then duty ${duty.startTime} to ${duty.endTime}.`
     };
   });
   const returnMinutes = route(travelMinutes, previousLocation, contract.pm.origin);
