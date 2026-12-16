@@ -21,11 +21,11 @@ export default async function handler(req:any,res:any){
     if(rowsError)throw rowsError;if(vehiclesError)throw vehiclesError;if(masterError)throw masterError;
     if(!rows?.length)return res.status(400).json({error:"No imported duties were found for this report."});
     const masterPostcodes:Record<string,string>={};for(const x of master??[])if(x.alias&&x.postcode)masterPostcodes[x.alias]=x.postcode;
-    const vehiclePool=(vehicles??[]).filter((v:any)=>v.depot&&DEPOTS[String(v.depot)]&&v.availability_status!=="VOR"&&v.availability_status!=="UNAVAILABLE")
+    const vehiclePool=(vehicles??[]).filter((v:any)=>v.depot&&DEPOTS[String(v.depot)]&&v.availability_status!=="VOR"&&v.availability_status!=="UNAVAILABLE"&&v.availability_status!=="RESTRICTED")
       .map((v:any)=>({id:String(v.registration??v.id),capacity:v.capacity==null?null:Number(v.capacity),startLocation:DEPOTS[String(v.depot)],status:String(v.availability_status??"AVAILABLE")}));
     const missingDepot=(vehicles??[]).filter((v:any)=>!v.depot).map((v:any)=>String(v.registration??v.id));
     const excludedVOR=(vehicles??[]).filter((v:any)=>v.availability_status==="VOR").map((v:any)=>String(v.registration??v.id));
-    const unavailable=(vehicles??[]).filter((v:any)=>v.availability_status==="UNAVAILABLE").map((v:any)=>String(v.registration??v.id));
+    const unavailable=(vehicles??[]).filter((v:any)=>v.availability_status==="UNAVAILABLE").map((v:any)=>String(v.registration??v.id));\n    const restricted=(vehicles??[]).filter((v:any)=>v.availability_status==="RESTRICTED").map((v:any)=>String(v.registration??v.id));
     const jobs=(rows??[]).map((d:any)=>({
       id:String(d.id),startTime:d.start_time,pickupTime:d.pickup_time,
       endTime:d.finish_time??d.calculated_return_position_time??d.return_arrival_time??(d.single_journey===true?d.arrival_time:null),
@@ -34,6 +34,6 @@ export default async function handler(req:any,res:any){
     const locations=[...new Set([...vehiclePool.map((v:any)=>v.startLocation),...jobs.flatMap((j:any)=>[j.origin,j.destination]).filter((x:any)=>typeof x==="string"&&x.trim())])];
     const matrix=await routeMatrix(locations,masterPostcodes);
     const result=allocateVehicles({jobs,vehicles:vehiclePool,travelMinutes:matrix.travelMinutes,travelDistanceKm:matrix.travelDistanceKm});
-    return res.json({importId,mode:"VEHICLE_ONLY_PREVIEW",note:"Vehicle-only proposal. No driver records are read and no imported duty assignments are changed.",routeMatrix:{locationCount:matrix.locationCount,edgeCount:matrix.edgeCount,calculatedEdges:matrix.calculatedEdges,calculatedDistanceEdges:matrix.calculatedDistanceEdges,unresolved:matrix.unresolved,provider:matrix.routingProvider},resourcePool:{eligibleVehicles:vehiclePool.length,excludedMissingDepot:missingDepot,excludedVOR,excludedUnavailable:unavailable},...result});
+    return res.json({importId,mode:"VEHICLE_ONLY_PREVIEW",note:"Vehicle-only proposal. No driver records are read and no imported duty assignments are changed.",routeMatrix:{locationCount:matrix.locationCount,edgeCount:matrix.edgeCount,calculatedEdges:matrix.calculatedEdges,calculatedDistanceEdges:matrix.calculatedDistanceEdges,unresolved:matrix.unresolved,provider:matrix.routingProvider},resourcePool:{eligibleVehicles:vehiclePool.length,excludedMissingDepot:missingDepot,excludedVOR,excludedUnavailable:unavailable,excludedRestricted:restricted},...result});
   }catch(error){return res.status(400).json({error:error instanceof Error?error.message:"Vehicle allocation failed"});}
 }
