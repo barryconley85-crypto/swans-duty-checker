@@ -278,10 +278,14 @@ export function autoAllocateVehicles(input: {
   depot: string;
   travelMinutes: Record<string, number>;
 }): VehicleOnlyResult {
-  const assignments: VehicleOnlyAssignment[] = [];
-  const unallocated: AllocationRejection[] = [];
-  const lastByVehicle = new Map<string, PlacedJob>();
-  let totalDeadheadMinutes = 0;
+  type VehicleState = {
+    assignments: VehicleOnlyAssignment[];
+    lastByVehicle: Map<string, PlacedJob>;
+    unallocated: AllocationRejection[];
+    deadhead: number;
+    changes: number;
+  };
+  const invalid: AllocationRejection[] = [];
   const jobs: PlacedJob[] = [];
 
   for (const raw of input.jobs) {
@@ -289,7 +293,7 @@ export function autoAllocateVehicles(input: {
     const start = parseClockMinutes(raw.pickupTime ?? raw.startTime);
     const endValue = parseClockMinutes(raw.endTime);
     if (shiftStart === null || start === null || endValue === null || !raw.origin?.trim() || !raw.destination?.trim()) {
-      unallocated.push({ jobId: raw.id, reason: "Missing or invalid time, origin or destination. Vehicle allocation cannot be verified." });
+      invalid.push({ jobId: raw.id, reason: "Missing or invalid time, origin or destination. Vehicle allocation cannot be verified." });
       continue;
     }
     const end = endValue < start ? endValue + 1440 : endValue;
@@ -299,66 +303,146 @@ export function autoAllocateVehicles(input: {
 
   const vehicles = input.vehicles.filter(v => v.id.trim());
   if (!vehicles.length) {
-    return { assignments: [], unallocated: [...unallocated, ...jobs.map(j => ({jobId:j.id,reason:"No vehicle pool was supplied."}))], totalDeadheadMinutes:0, complete:false, notes:["Vehicle-only allocation needs a fleet list and route-time estimates."] };
+    return {
+      assignments: [],
+      unallocated: [...invalid, ...jobs.map(j => ({ jobId: j.id, reason: "No vehicle pool was supplied." }))],
+      totalDeadheadMinutes: 0,
+      complete: false,
+      notes: ["Vehicle-only allocation needs a fleet list and route-time estimates."]
+    };
   }
 
+  // Keep several competing fleet plans alive. A greedy first-fit decision can
+  // consume the only suitable coach for a later high-capacity or tightly timed
+  // duty, even when an alternative coach could have covered the earlier job.
+  let beam: VehicleState[] = [{
+    assignments: [],
+    lastByVehicle: new Map(),
+    unallocated: [...invalid],
+    deadhead: 0,
+    changes: 0
+  }];
+  const beamWidth = 50;
+  const changePenalty = 20;
+  const score = (state: VehicleState) =>
+    state.unallocated.length * 100000 + state.changes * changePenalty + state.deadhead;
+
   for (const job of jobs) {
-    const candidates = job.protected
-      ? vehicles.filter(v => normalise(v.id) === normalise(job.currentVehicle ?? ""))
-      : vehicles;
-    const viable: Array<{vehicle: AllocationVehicle; deadhead:number}> = [];
-    const reasons: string[] = [];
-    for (const vehicle of candidates) {
-      if (vehicle.capacity == null || !Number.isFinite(vehicle.capacity)) {
-        reasons.push(`Vehicle "${vehicle.id}" has no confirmed seat capacity, so legal passenger capacity cannot be checked.`);
-        continue;
+    const expanded: VehicleState[] = [];
+    for (const state of beam) {
+      const viable: Array<{ vehicle: AllocationVehicle; deadhead: number }> = [];
+      const reasons: string[] = [];
+      const candidates = job.protected
+        ? vehicles.filter(v => normalise(v.id) === normalise(job.currentVehicle ?? ""))
+        : vehicles;
+
+      if (job.protected && !candidates.length) {
+        reasons.push(`Protected commitment requires vehicle "${job.currentVehicle ?? "not specified"}", which is not available in the fleet pool.`);
       }
-      if (job.seats == null || !Number.isFinite(job.seats) || job.seats <= 0) {
-        reasons.push(`Duty ${job.id} has no valid passenger count, so vehicle capacity cannot be certified.`);
-        continue;
+
+      for (const vehicle of candidates) {
+        if (vehicle.capacity == null || !Number.isFinite(vehicle.capacity)) {
+          reasons.push(`Vehicle "${vehicle.id}" has no confirmed seat capacity, so passenger capacity cannot be checked.`);
+          continue;
+        }
+        if (job.seats == null || !Number.isFinite(job.seats) || job.seats <= 0) {
+          reasons.push(`Duty ${job.id} has no valid passenger count, so vehicle capacity cannot be certified.`);
+          continue;
+        }
+        if (vehicle.capacity < job.seats) {
+          reasons.push(`Vehicle "${vehicle.id}" has ${vehicle.capacity} seats but duty ${job.id} needs ${job.seats}.`);
+          continue;
+        }
+        const previous = state.lastByVehicle.get(normalise(vehicle.id));
+        const check = checkResource(
+          { jobs: input.jobs, drivers: [], vehicles, depot: input.depot, travelMinutes: input.travelMinutes },
+          previous, job, undefined, `vehicle "${vehicle.id}"`, false
+        );
+        if (!check.ok) {
+          reasons.push(check.reason);
+          continue;
+        }
+        viable.push({ vehicle, deadhead: check.deadhead });
       }
-      if (vehicle.capacity < job.seats) {
-        reasons.push(`Vehicle "${vehicle.id}" has ${vehicle.capacity} seats but duty ${job.id} needs ${job.seats}.`);
-        continue;
+
+      viable.sort((a, b) => {
+        const aOriginal = Boolean(job.currentVehicle && normalise(a.vehicle.id) === normalise(job.currentVehicle));
+        const bOriginal = Boolean(job.currentVehicle && normalise(b.vehicle.id) === normalise(job.currentVehicle));
+        if (aOriginal !== bOriginal) return aOriginal ? -1 : 1;
+        return a.deadhead - b.deadhead || a.vehicle.id.localeCompare(b.vehicle.id);
+      });
+
+      for (const option of viable) {
+        const vehicleKey = normalise(option.vehicle.id);
+        const next: VehicleState = {
+          assignments: [...state.assignments],
+          lastByVehicle: new Map(state.lastByVehicle),
+          unallocated: [...state.unallocated],
+          deadhead: state.deadhead + option.deadhead,
+          changes: state.changes + Number(Boolean(job.currentVehicle && normalise(job.currentVehicle) !== vehicleKey))
+        };
+        next.assignments.push({
+          jobId: job.id,
+          vehicle: option.vehicle.id,
+          estimatedDeadheadMinutes: option.deadhead,
+          explanation: [
+            `Vehicle reposition: ${option.deadhead} min from ${state.lastByVehicle.get(vehicleKey)?.destination ?? input.depot} to ${job.origin}`,
+            `Capacity: ${option.vehicle.capacity} seats for ${job.seats} passengers`,
+            ...(job.currentVehicle && normalise(option.vehicle.id) === normalise(job.currentVehicle)
+              ? [`Existing allocation retained: ${job.currentVehicle}`]
+              : job.currentVehicle
+                ? [`Existing allocation changed from ${job.currentVehicle} to ${option.vehicle.id} because the original was not selected in the best feasible fleet plan.`]
+                : ["No existing vehicle allocation was supplied."]),
+            ...(job.protected ? ["Protected regular commitment, nominated vehicle retained."] : [])
+          ]
+        });
+        next.lastByVehicle.set(vehicleKey, job);
+        expanded.push(next);
       }
-      const previous = lastByVehicle.get(normalise(vehicle.id));
-      const check = checkResource(
-        { jobs: input.jobs, drivers: [], vehicles, depot: input.depot, travelMinutes: input.travelMinutes },
-        previous, job, undefined, `vehicle "${vehicle.id}"`, false
-      );
-      if (!check.ok) { reasons.push(check.reason); continue; }
-      viable.push({ vehicle, deadhead: check.deadhead });
+
+      // Keep an unallocated branch so the search can reserve scarce vehicles
+      // for later duties when that produces a better overall day plan.
+      const skipped: VehicleState = {
+        assignments: [...state.assignments],
+        lastByVehicle: new Map(state.lastByVehicle),
+        unallocated: [...state.unallocated],
+        deadhead: state.deadhead,
+        changes: state.changes
+      };
+      const distinctReasons = [...new Set(reasons)];
+      skipped.unallocated.push({
+        jobId: job.id,
+        reason: distinctReasons.length
+          ? `No suitable vehicle passed all checks. Checked ${candidates.length} candidate vehicle(s). Reasons: ${distinctReasons.slice(0, 8).join(" | ")}${distinctReasons.length > 8 ? ` | and ${distinctReasons.length - 8} more` : ""}`
+          : "No suitable vehicle passed the capacity, overlap and repositioning checks."
+      });
+      expanded.push(skipped);
     }
-    viable.sort((a,b) => {
-      const aIsOriginal = Boolean(job.currentVehicle && normalise(a.vehicle.id) === normalise(job.currentVehicle));
-      const bIsOriginal = Boolean(job.currentVehicle && normalise(b.vehicle.id) === normalise(job.currentVehicle));
-      if (aIsOriginal !== bIsOriginal) return aIsOriginal ? -1 : 1;
-      const aPrev = lastByVehicle.get(normalise(a.vehicle.id));
-      const bPrev = lastByVehicle.get(normalise(b.vehicle.id));
-      const aFree = aPrev ? forwardSpan(aPrev.end, job.start) : forwardSpan(job.shiftStart + 30, job.start);
-      const bFree = bPrev ? forwardSpan(bPrev.end, job.start) : forwardSpan(job.shiftStart + 30, job.start);
-      return a.deadhead - b.deadhead || bFree - aFree || a.vehicle.id.localeCompare(b.vehicle.id);
-    });
-    const chosen = viable[0];
-    if (!chosen) {
-      unallocated.push({ jobId: job.id, reason: job.protected
-        ? (reasons[0] ?? `Protected commitment requires vehicle "${job.currentVehicle ?? "not specified"}", which is not available in the fleet pool.`)
-        : (reasons[0] ?? "No vehicle passed the capacity, overlap and repositioning checks.") });
-      continue;
-    }
-    assignments.push({
-      jobId: job.id, vehicle: chosen.vehicle.id, estimatedDeadheadMinutes: chosen.deadhead,
-      explanation: [
-        `Vehicle reposition: ${chosen.deadhead} min from ${lastByVehicle.get(normalise(chosen.vehicle.id))?.destination ?? input.depot} to ${job.origin}`,
-        `Capacity: ${chosen.vehicle.capacity} seats for ${job.seats} passengers`,
-        ...(job.currentVehicle && normalise(chosen.vehicle.id) === normalise(job.currentVehicle) ? [`Existing allocation retained: ${job.currentVehicle}`] : job.currentVehicle ? [`Existing allocation changed from ${job.currentVehicle} to ${chosen.vehicle.id} after the original allocation failed a check or another option was required.`] : ["No existing vehicle allocation was supplied."]),
-        ...(job.protected ? ["Protected regular commitment, nominated vehicle retained."] : [])
-      ]
-    });
-    lastByVehicle.set(normalise(chosen.vehicle.id), job);
-    totalDeadheadMinutes += chosen.deadhead;
+
+    expanded.sort((a, b) => score(a) - score(b));
+    const unique = new Set<string>();
+    beam = expanded.filter(state => {
+      const signature = state.assignments.map(a => `${a.jobId}:${normalise(a.vehicle)}`).join(";");
+      if (unique.has(signature)) return false;
+      unique.add(signature);
+      return true;
+    }).slice(0, beamWidth);
   }
-  const notes = ["Driver allocation and driver-hours checks are intentionally excluded at this stage.", "Vehicle legality checks cover confirmed seat capacity, duty overlap, repositioning time and a 30-minute pre-duty vehicle-check allowance. They do not replace a separate driver-hours/WTD assessment."];
-  if (unallocated.length) notes.push("Some duties remain unallocated and require review. No unsuitable vehicle has been forced onto a duty.");
-  return { assignments, unallocated, totalDeadheadMinutes, complete: unallocated.length === 0 && assignments.length === input.jobs.length, notes };
+
+  const best = beam.sort((a, b) => score(a) - score(b))[0] ?? {
+    assignments: [], lastByVehicle: new Map(), unallocated: [...invalid], deadhead: 0, changes: 0
+  };
+  const notes = [
+    "Driver allocation and driver-hours checks are intentionally excluded at this stage.",
+    "Vehicle legality checks cover confirmed seat capacity, duty overlap, repositioning time and a 30-minute pre-duty vehicle-check allowance. They do not replace a separate driver-hours/WTD assessment.",
+    `Fleet allocation used a ${beamWidth}-plan look-ahead search to reduce avoidable conflicts between earlier and later duties.`
+  ];
+  if (best.unallocated.length) notes.push("Some duties remain unallocated and require review. No unsuitable vehicle has been forced onto a duty.");
+  return {
+    assignments: best.assignments,
+    unallocated: best.unallocated,
+    totalDeadheadMinutes: best.deadhead,
+    complete: best.unallocated.length === 0 && best.assignments.length === input.jobs.length,
+    notes
+  };
 }
