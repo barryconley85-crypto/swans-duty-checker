@@ -35,7 +35,6 @@ export function exclusionReason(job: VehicleJob): string | null {
   if (fields.slice(10,12).some(x=>/^SWANS1$/i.test(x))) return "Client reference SWANS1, excluded from passenger vehicle allocation.";
   if (/^(?:cleaning(?: at swans)?|mot vehicle clean|lola lift test at swans travel)$/i.test(String(job.origin??"").trim()) ||
       /^(?:cleaning(?: at swans)?|mot vehicle clean|lola lift test at swans travel)$/i.test(String(job.destination??"").trim())) return "Depot cleaning or workshop duty, excluded from passenger vehicle allocation.";
-  if (/^depot cover$/i.test(String(job.origin??"").trim()) && /^depot cover$/i.test(String(job.destination??"").trim())) return "Depot cover duty, excluded from passenger vehicle allocation.";
   return null;
 }
 /** Vehicle-only allocation. It deliberately does not require or inspect driver records. */
@@ -46,7 +45,7 @@ export function allocateVehicles(input:{
   const excluded:VehicleAllocationResult["excluded"]=[];
   const unallocated:VehicleRejection[]=[];
   const assignments:VehicleProposal[]=[];
-  const usable=input.vehicles.filter(v=>v.status!=="VOR"&&v.status!=="UNAVAILABLE"&&v.startLocation);
+  const usable=input.vehicles.filter(v=>v.status!=="VOR"&&v.status!=="UNAVAILABLE"&&v.status!=="RESTRICTED"&&v.startLocation);
   const states=new Map(usable.map(v=>[v.id,{lastEnd:null as number|null,lastLocation:v.startLocation,used:false}]));
   const jobs: {job:VehicleJob;start:number;end:number}[]=[];
   for(const job of input.jobs){
