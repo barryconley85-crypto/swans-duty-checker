@@ -14,10 +14,14 @@ const parseCsv = (text:string) => {
 const clock=(v:string)=>{const m=String(v??"").match(/(?:^|\s)(\d{1,2}):(\d{2})(?:$|\s)/);return m?String(Number(m[1])).padStart(2,"0")+":"+m[2]:null;};
 const day=(v:string)=>{const m=String(v??"").match(/^(\d{1,2})\/(\d{1,2})\/(\d{4})/);return m?m[1].padStart(2,"0")+"/"+m[2].padStart(2,"0")+"/"+m[3]:null;};
 const isExcluded=(r:any)=>{
+ const booking=String(r.bookingid??"").trim().toUpperCase();
+ if(circuitVehicleByBooking[booking])return false;
  const text=[r.pickuppoint,r.destination,r.company,r.vehicletype].join(" ").toLowerCase();
- return /clean(?:ing)?|arcadia|stewarts?\s+(?:travel|coaches|coach|transport)/i.test(text);
+ return /clean(?:ing)?|stewarts?\s+(?:travel|coaches|coach|transport)/i.test(text);
 };
 const isFixed=(r:any)=>{
+ const booking=String(r.bookingid??"").trim().toUpperCase();
+ if(circuitVehicleByBooking[booking])return true;
  const text=[r.pickuppoint,r.destination].join(" ").toLowerCase();
  return /st bedes|ohgs|altrincham|cheadle|bramhall|worsley|city centre shuttle|macclesfield|wilmslow|alderley park/.test(text);
 };
@@ -31,9 +35,9 @@ const circuitVehicleByBooking:Record<string,string>={
  "C 206/3057":"YX74OHO","C 206/3059":"YX74OHO","C 206/3061":"YX74OHO","C 206/3060":"YX74OHO","C 206/3062":"YX74OHO","C 206/3058":"YN26VMW",
  "C 197/2806":"YN26VMW","C 197/2808":"YN26VMW","C 197/2807":"YN26VMW","C 197/2809":"YN26VMW",
  "C 197/2974":"YT22EWZ","C 197/2976":"YT22EWZ","C 197/2975":"YT22EWZ","C 197/2977":"YT22EWZ",
- "C 197/2966":"YT22EWZ","C 197/2968":"YX74OHS TM","C 197/2967":"YT22EWZ","C 197/2969":"YX74OHS TM",
+ "C 197/2966":"YT22EWZ","C 197/2968":"YX74OHS","C 197/2967":"YT22EWZ","C 197/2969":"YX74OHS",
  "C 197/2934":"YX66WMU","C 197/2936":"YX74OHR","C 197/2935":"YX66WMU","C 197/2937":"YX67UOD",
- "C 197/2918":"YT71GJU TM","C 197/2903":"YT72GOA","C 197/2920":"YX74OHR","C 197/2919":"YT71GJU TM","C 197/2904":"YT72GOA","C 197/2921":"YX74OHR"
+ "C 197/2918":"YT71GJU","C 197/2903":"YT72GOA","C 197/2920":"YX74OHR","C 197/2919":"YT71GJU","C 197/2904":"YT72GOA","C 197/2921":"YX74OHR"
 };
 const fixedContractForRow=(r:any)=>{
  const booking=String(r.bookingid??"").trim().toUpperCase();
@@ -80,14 +84,14 @@ export default async function handler(req:any,res:any){
   const floatingJobs=candidates.map((r:any,i:number)=>({
    id:String(r.bookingid||"NO-BOOKING")+"#FLOAT#"+(i+1),
    startTime:clock(r.startdatetime),pickupTime:clock(r.pickupdatetime),
-   endTime:clock(r.finishdatetime)||clock(r.backdatetime)||clock(r.leavedatetime)||clock(r.arrivaldatetime),
+   endTime:clock(r.finishdatetime)||clock(r.backdatetime)||clock(r.leavedatetime)||clock(r.arrivaldatetime)||(clock(r.pickupdatetime)?addMinutes(clock(r.pickupdatetime)!,120):null),
    origin:r.pickuppoint||null,destination:r.destination||null,
    seats:Number(r.seats)||null
   }));
   const protectedJobs=fixedRows.map((r:any,i:number)=>({row:r,contract:fixedContractForRow(r),index:i})).filter((x:any)=>x.contract).map((x:any)=>({
    id:String(x.row.bookingid||"NO-BOOKING")+"#FIXED#"+(x.index+1),
    startTime:clock(x.row.startdatetime),pickupTime:clock(x.row.pickupdatetime),
-   endTime:clock(x.row.finishdatetime)||clock(x.row.backdatetime)||clock(x.row.leavedatetime)||clock(x.row.arrivaldatetime),
+   endTime:clock(x.row.finishdatetime)||clock(x.row.backdatetime)||clock(x.row.leavedatetime)||clock(x.row.arrivaldatetime)||(clock(x.row.pickupdatetime)?addMinutes(clock(x.row.pickupdatetime)!,120):null),
    origin:x.row.pickuppoint||null,destination:x.row.destination||null,seats:Number(x.row.seats)||null,
    currentDriver:x.contract.driver,currentVehicle:x.contract.vehicle,protected:true
   }));
@@ -95,6 +99,17 @@ export default async function handler(req:any,res:any){
   const jobs=[...floatingJobs,...protectedJobs];
   const locations=[depot,...jobs.flatMap(j=>[j.origin,j.destination]).filter((v:any)=>typeof v==="string"&&v.trim())];
   const matrix=await routeMatrix(locations,{});
+  // Daily Orders often exports STARTDATETIME as a date only. Where no sign-on
+  // time exists, derive the earliest feasible sign-on from the actual depot
+  // route plus the mandatory 30-minute vehicle check period. Do not invent a
+  // departure time when the route itself is unresolved.
+  for(const job of jobs){
+   if(!job.startTime&&job.pickupTime&&job.origin){
+    const key=depot.trim().toLocaleLowerCase("en-GB")+"|"+job.origin.trim().toLocaleLowerCase("en-GB");
+    const firstLeg=matrix.travelMinutes[key];
+    if(Number.isFinite(firstLeg))job.startTime=subtractMinutes(job.pickupTime,Number(firstLeg)+30);
+   }
+  }
   const result=autoAllocateVehicles({depot,vehicles,travelMinutes:matrix.travelMinutes,jobs});
   const sourceById=new Map<string,any>(); floatingJobs.forEach((j:any,i:number)=>sourceById.set(j.id,candidates[i])); protectedJobs.forEach((j:any)=>sourceById.set(j.id,fixedRows.find((r:any)=>String(r.bookingid||"NO-BOOKING")+"#FIXED#"+(fixedRows.indexOf(r)+1)===j.id)));
   const assignments=result.assignments.map((a:any)=>{const d:any=sourceById.get(a.jobId);return {...a,bookingReference:d?.bookingid??d?.clientreference1??a.jobId,origin:d?.pickuppoint??"",destination:d?.destination??"",pickupTime:clock(d?.pickupdatetime)||clock(d?.startdatetime)||"",passengers:Number(d?.seats)||null};});
@@ -102,7 +117,7 @@ export default async function handler(req:any,res:any){
   return res.json({
    mode:"TEST_DAY_PROPOSAL_ONLY",testDate:"2026-11-09",sourceFilename:imp.filename,
    sourceRows:rows.length,datedRows:dated.length,excludedRows:removed.length,fixedContractRows:fixedRows.length,
-   candidateJobs:jobs.length,availableVehicles:vehicles.length,
+   candidateJobs:jobs.length,availableVehicles:vehicles.length,circuitLockedRows:protectedJobs.filter((j:any)=>j.id.includes("#FIXED#")&&j.currentVehicle).length,
    exclusions:removed.map((r:any)=>({booking:r.bookingid,origin:r.pickuppoint,destination:r.destination,company:r.company,reason:"Cleaning or named subcontracted work excluded"})),
    fixedRows:fixedRows.map((r:any)=>({booking:r.bookingid,origin:r.pickuppoint,destination:r.destination,company:r.company,matchedVehicle:fixedContractForRow(r)?.vehicle??null,reason:fixedContractForRow(r)?"Protected fixed commitment, reserved only for this actual journey window":"Regular-route row needs manual pairing confirmation"})),
    unmatchedFixedRows:unmatchedFixedRows.length,
