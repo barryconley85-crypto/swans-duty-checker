@@ -29,23 +29,23 @@ export default function AllocationTest(){
  };
  const exportCsv=()=>{
   if(!result)return;
-  const rows=[["Booking reference","Vehicle","Reposition minutes","Status","Reason"]];
-  for(const a of result.assignments??[])rows.push([a.jobId.split("#")[0],a.vehicle,String(a.estimatedDeadheadMinutes),"PROPOSED",[a.origin,a.destination,a.pickupTime,a.seats,(a.explanation??[]).join(" | ")].join(" | ")]);
+  const rows=[["Booking reference","Vehicle","Passengers","Vehicle capacity","Spare seats","Reposition minutes","Status","Review flags","Reason"]];
+  for(const a of result.assignments??[])rows.push([a.bookingReference??a.jobId.split("#")[0],a.vehicle,String(a.passengers??a.seats??""),String(a.vehicleCapacity??""),String(a.spareSeats??""),String(a.estimatedDeadheadMinutes),"PROPOSED",(a.reviewFlags??[]).join(" | "),[a.origin,a.destination,a.pickupTime,(a.explanation??[]).join(" | ")].join(" | ")]);
   for(const a of result.protectedContracts??[])rows.push([a.contract,a.vehicle,"","FIXED REGULAR","Protected vehicle commitment, "+a.start+" to "+a.finish]);
-  for(const x of result.unallocated??[])rows.push([x.jobId,"","","","UNALLOCATED",x.reason]);
+  for(const x of result.unallocated??[])rows.push([x.bookingReference??x.jobId,"",String(x.passengers??x.seats??""),"","","","UNALLOCATED",(x.reviewFlags??[]).join(" | "),x.reason]);
   const csv=rows.map(row=>row.map(v=>'"'+String(v??"").replace(/"/g,'""')+'"').join(",")).join("\r\n");
   const url=URL.createObjectURL(new Blob(["\\uFEFF",csv],{type:"text/csv;charset=utf-8"}));
-  const a=document.createElement("a");a.href=url;a.download="Swans-9-Nov-2026-allocation-proposal.csv";a.click();URL.revokeObjectURL(url);
+  const a=document.createElement("a");a.href=url;a.download="Swans-"+String(result.testDate??"allocation").replace(/[^0-9A-Za-z-]/g,"-")+"-allocation-proposal.csv";a.click();URL.revokeObjectURL(url);
  };
  return <section className="allocation-test">
-  <header className="allocation-test-head"><div><label>OPERATIONS PLANNING / TEST ENVIRONMENT</label><h1>Fleet allocation run</h1><p>Monday 9 November 2026 · Vehicle-only allocation</p></div><span className="test-chip">PROPOSAL ONLY</span></header>
+  <header className="allocation-test-head"><div><label>OPERATIONS PLANNING / TEST ENVIRONMENT</label><h1>Fleet allocation run</h1><p>{result?.testDate ? `Service date ${result.testDate}` : "Select a Daily Orders file to begin"} · Vehicle-only allocation</p></div><span className="test-chip">PROPOSAL ONLY</span></header>
   <div className="allocation-kpis">
    <div><BusFront/><span>Fleet vehicles</span><b>{result?.availableVehicles ?? "Not loaded"}</b></div>
    <div><Lock/><span>Protected vehicle commitments</span><b>{fixedContracts.length}</b></div>
   </div>
   <article className="allocation-panel allocation-test-notes">
    <div className="allocation-panel-title"><div><label>RUN THE OPTIMISER</label><h2>Generate the suggested allocation</h2></div><span className="test-chip">{busy?"RUNNING…":"UPLOAD TO RUN"}</span></div>
-   <p className="allocation-help">Select the Daily Orders CSV for Monday 9 November 2026. The run uses protected regular vehicle commitments and the active Swans fleet. Driver availability is deliberately not used. Cleaning and named Arcadia/Stewarts subcontract work are excluded. No assignments are written back to Coach Manager.</p><label className="upload">Choose Daily Orders CSV<input type="file" accept=".csv,text/csv" disabled={busy} onChange={e=>{const f=e.target.files?.[0];if(f)run(f);e.currentTarget.value="";}}/></label>
+   <p className="allocation-help">Select the Daily Orders CSV for the service date you want to test. The run uses the active Swans fleet and existing vehicle allocations as a starting point. Driver availability is deliberately not used. Cleaning and named subcontract work are excluded. No assignments are written back to Coach Manager.</p><label className="upload">Choose Daily Orders CSV<input type="file" accept=".csv,text/csv" disabled={busy} onChange={e=>{const f=e.target.files?.[0];if(f)run(f);e.currentTarget.value="";}}/></label>
    {error&&<div className="allocation-warning"><AlertTriangle size={17}/><div><b>Allocation could not run</b><p>{error}</p></div></div>}
    {result&&<>
     <div className="allocation-kpis">
@@ -55,7 +55,8 @@ export default function AllocationTest(){
      <div><span>Excluded</span><b>{result.excludedRows}</b></div>
     </div>
     <div className="allocation-panel-title"><div><label>PROPOSED OUTPUT</label><h2>Job and allocated vehicle</h2></div><button type="button" onClick={exportCsv}><Download size={15}/> Export CSV</button></div>
-    <div className="allocation-preview-table"><table><thead><tr><th>Booking</th><th>Pickup</th><th>Destination</th><th>Time</th><th>Pax</th><th>Allocated vehicle</th><th>Reposition</th></tr></thead><tbody>{(result.assignments??[]).map((a:any)=><tr key={a.jobId}><td>{a.jobId.split("#")[0]}</td><td>{a.origin}</td><td>{a.destination}</td><td>{a.pickupTime||a.startTime}</td><td>{a.seats??"?"}</td><td>{a.vehicle}</td><td>{a.estimatedDeadheadMinutes} min</td></tr>)}</tbody></table></div>
+    <div className="allocation-preview-table"><table><thead><tr><th>Booking</th><th>Pickup</th><th>Destination</th><th>Time</th><th>Pax</th><th>Vehicle capacity</th><th>Spare seats</th><th>Allocated vehicle</th><th>Reposition</th><th>Review</th></tr></thead><tbody>{(result.assignments??[]).map((a:any)=><tr key={a.jobId}><td>{a.jobId.split("#")[0]}</td><td>{a.origin}</td><td>{a.destination}</td><td>{a.pickupTime||a.startTime}</td><td>{a.passengers??a.seats??"?"}</td><td>{a.vehicleCapacity??"Unknown"}</td><td>{a.spareSeats??"Unknown"}</td><td>{a.vehicle}</td><td>{a.estimatedDeadheadMinutes} min</td><td>{(a.reviewFlags??[]).join(" ")||" "}</td></tr>)}</tbody></table></div>
+    {(result.duplicateReview??[]).length>0&&<><h3>Duplicate booking references to verify</h3><div className="allocation-preview-issues">{result.duplicateReview.map((x:any)=><div key={x.bookingReference}><b>{x.bookingReference}</b><span>{x.rowCount} source rows · Vehicles: {(x.vehicles??[]).join(", ")||"not recorded"} · Drivers: {(x.drivers??[]).join(", ")||"not recorded"} · Passenger counts: {(x.passengerCounts??[]).join(", ")||"not recorded"}. Check whether these are genuine multi-vehicle bookings or duplicate export rows. Do not remove automatically.</span></div>)}</div></>}
     {(result.unallocated??[]).length>0&&<><h3>Jobs with no safe suggested allocation</h3><div className="allocation-preview-issues">{result.unallocated.map((x:any)=><div key={x.jobId}><b>{x.jobId}</b><span>{x.reason}</span></div>)}</div></>}
     <p className="allocation-help">{result.note}</p>
     <h3>Protected regular pairings</h3><div className="allocation-preview-table"><table><thead><tr><th>Contract</th><th>Protected vehicle</th><th>Time</th></tr></thead><tbody>{(result.protectedContracts??[]).map((x:any)=><tr key={x.contract}><td>{x.contract}</td><td>{x.vehicle}</td><td>{x.start} to {x.finish}</td></tr>)}</tbody></table></div><p className="allocation-help">Protected vehicles are reserved for their actual regular journey windows. Other work can be fitted around those commitments where time, capacity and route checks allow.</p>
