@@ -77,7 +77,7 @@ const getTravel = (input: AutoAllocationInput, from: string, to: string) => {
 };
 const getDistance = (input: AutoAllocationInput, from: string, to: string) => {
   const value = input.travelDistanceKm?.[routeKey(from, to)];
-  return Number.isFinite(value) && value >= 0 ? value : null;
+  return value != null && Number.isFinite(value) && value >= 0 ? value : null;
 };
 const forwardSpan = (start: number, end: number) => end >= start ? end - start : end + 1440 - start;
 const cloneState = (state: State): State => ({
@@ -201,7 +201,7 @@ export function autoAllocate(input: AutoAllocationInput): AutoAllocationResult {
             jobId: job.id, driver, vehicle: vehicle.id,
             // Dead mileage/time is a vehicle movement. The driver and coach travel together, so do not count the same reposition twice.
             estimatedDeadheadMinutes: vehicleCheck.deadhead,
-            estimatedDeadheadKm: getDistance(input, state.vehicleLast.get(vehicleKey)?.destination ?? input.vehicleStartLocations?.[vehicle.id] ?? input.depot, jobOrigin),
+            estimatedDeadheadKm: getDistance(input, state.vehicleLast.get(vehicleKey)?.destination ?? input.vehicleStartLocations?.[vehicle.id] ?? input.depot, jobOrigin) ?? null,
             explanation: [
               `Driver reposition: ${driverCheck.deadhead} min from ${state.driverLast.get(driverKey)?.destination ?? input.depot} to ${jobOrigin}`,
               `Vehicle reposition: ${vehicleCheck.deadhead} min from ${state.vehicleLast.get(vehicleKey)?.destination ?? input.depot} to ${job.origin}`,
