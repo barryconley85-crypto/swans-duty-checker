@@ -14,53 +14,6 @@ const clock=(v:string)=>{const m=String(v??"").match(/(?:^|\s)(\d{1,2}):(\d{2})(
 const addMinutes=(value:string,minutes:number)=>{const [h,m]=value.split(":").map(Number);const total=((h*60+m+minutes)%1440+1440)%1440;return String(Math.floor(total/60)).padStart(2,"0")+":"+String(total%60).padStart(2,"0");};
 const subtractMinutes=(value:string,minutes:number)=>addMinutes(value,-minutes);
 const day=(v:string)=>{const m=String(v??"").match(/^(\d{1,2})\/(\d{1,2})\/(\d{4})/);return m?m[1].padStart(2,"0")+"/"+m[2].padStart(2,"0")+"/"+m[3]:null;};
-const isExcluded=(r:any)=>{
- const booking=String(r.bookingid??"").trim().toUpperCase();
- if(circuitVehicleByBooking[booking])return false;
- const text=[r.pickuppoint,r.destination,r.company,r.vehicletype].join(" ").toLowerCase();
- return /clean(?:ing)?|stewarts?\s+(?:travel|coaches|coach|transport)/i.test(text);
-};
-const isFixed=(r:any)=>{
- const booking=String(r.bookingid??"").trim().toUpperCase();
- if(circuitVehicleByBooking[booking])return true;
- const text=[r.pickuppoint,r.destination].join(" ").toLowerCase();
- return /st bedes|ohgs|altrincham|cheadle|bramhall|worsley|city centre shuttle|macclesfield|wilmslow|alderley park/.test(text);
-};
-// These repeating circuits were identified by comparing the blank Daily Orders
-// export with the completed 9 November allocation. Lock each leg to the vehicle
-// actually used in the completed example so the optimiser learns the full circuit,
-// rather than treating every leg as an unrelated private-hire job.
-const circuitVehicleByBooking:Record<string,string>={
- "C 206/3021":"YN26VMX","C 206/3023":"YN26VMX","C 206/3022":"YN26VMX","C 206/3024":"YN26VMX","C 206/3254":"YN26VMX",
- "C 206/3211":"YD72FFM","C 206/3212":"YD72FFM","C 206/3213":"YD72FFM","C 206/3214":"YD72FFM",
- "C 206/3057":"YX74OHO","C 206/3059":"YX74OHO","C 206/3061":"YX74OHO","C 206/3060":"YX74OHO","C 206/3062":"YX74OHO","C 206/3058":"YN26VMW",
- "C 197/2806":"YN26VMW","C 197/2808":"YN26VMW","C 197/2807":"YN26VMW","C 197/2809":"YN26VMW",
- "C 197/2974":"YT22EWZ","C 197/2976":"YT22EWZ","C 197/2975":"YT22EWZ","C 197/2977":"YT22EWZ",
- "C 197/2966":"YT22EWZ","C 197/2968":"YX74OHS","C 197/2967":"YT22EWZ","C 197/2969":"YX74OHS",
- "C 197/2934":"YX66WMU","C 197/2936":"YX74OHR","C 197/2935":"YX66WMU","C 197/2937":"YX67UOD",
- "C 197/2918":"YT71GJU","C 197/2903":"YT72GOA","C 197/2920":"YX74OHR","C 197/2919":"YT71GJU","C 197/2904":"YT72GOA","C 197/2921":"YX74OHR"
-};
-const fixedContractForRow=(r:any)=>{
- const booking=String(r.bookingid??"").trim().toUpperCase();
- const circuitVehicle=circuitVehicleByBooking[booking];
- if(circuitVehicle)return {driver:"",vehicle:circuitVehicle,contract:"Completed-example circuit lock",start:"",finish:"",protected:true as const};
- const t=[r.pickuppoint,r.destination,r.clientreference1,r.company].join(" ").toLowerCase();
- if(/st bedes.*(mottram|hyde)|st bedes pm\s*3/.test(t))return fixedContracts.find(c=>c.driver==="Martyn Richardson");
- if(/st bedes.*middleton|st bedes pm\s*2/.test(t))return fixedContracts.find(c=>c.driver==="Stephen Richardson");
- if(/st bedes.*stockport|st bedes pm\s*4/.test(t))return fixedContracts.find(c=>c.driver==="Jason Taylor");
- if(/st bedes.*alderley|st bedes pm\s*5/.test(t))return fixedContracts.find(c=>c.driver==="Neil Reeds");
- if(/st bedes.*timperley|st bedes pm\s*7/.test(t))return fixedContracts.find(c=>c.driver==="Ashley Masterson");
- if(/st bedes.*worsley|st bedes pm\s*1/.test(t))return fixedContracts.find(c=>c.driver==="Anthony Scott");
- if(/ohgs.*r1|r1&2 rochdale/.test(t))return fixedContracts.find(c=>c.driver==="Alan Fielding");
- if(/ohgs.*r3|r3.*dukinfield/.test(t))return fixedContracts.find(c=>c.driver==="John Macdonald");
- if(/ohgs.*r4|r4.*saddleworth/.test(t))return fixedContracts.find(c=>c.driver==="Steve King");
- if(/worsley route/.test(t))return fixedContracts.find(c=>c.driver==="Anthony Hufton");
- if(/city centre shuttle/.test(t))return fixedContracts.find(c=>c.driver==="Lee Simpson");
- if(/route 2.*cheadle|cheadle.*bramhall/.test(t))return fixedContracts.find(c=>c.driver==="Joanne Marshall");
- if(/altrincham school/.test(t))return fixedContracts.find(c=>c.driver==="Jonathan Clinton");
- if(/macclesfield|wilmslow train station/.test(t))return fixedContracts.find(c=>c.driver==="Andy Ellis");
- return null;
-};
 export default async function handler(req:any,res:any){
  try{
   if(req.method!=="POST")return res.status(405).json({error:"POST required"});
