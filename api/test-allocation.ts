@@ -86,14 +86,14 @@ export default async function handler(req:any,res:any){
   const floatingJobs=candidates.map((r:any,i:number)=>({
    id:String(r.bookingid||"NO-BOOKING")+"#FLOAT#"+(i+1),
    startTime:clock(r.startdatetime),pickupTime:clock(r.pickupdatetime),
-   endTime:clock(r.finishdatetime)||clock(r.backdatetime)||clock(r.leavedatetime)||clock(r.arrivaldatetime)||(clock(r.pickupdatetime)?addMinutes(clock(r.pickupdatetime)!,120):null),
+   endTime:clock(r.finishdatetime)||clock(r.backdatetime)||clock(r.leavedatetime)||clock(r.arrivaldatetime),
    origin:r.pickuppoint||null,destination:r.destination||null,
    seats:Number(r.seats)||null
   }));
   const protectedJobs=fixedRows.map((r:any,i:number)=>({row:r,contract:fixedContractForRow(r),index:i})).filter((x:any)=>x.contract).map((x:any)=>({
    id:String(x.row.bookingid||"NO-BOOKING")+"#FIXED#"+(x.index+1),
    startTime:clock(x.row.startdatetime),pickupTime:clock(x.row.pickupdatetime),
-   endTime:clock(x.row.finishdatetime)||clock(x.row.backdatetime)||clock(x.row.leavedatetime)||clock(x.row.arrivaldatetime)||(clock(x.row.pickupdatetime)?addMinutes(clock(x.row.pickupdatetime)!,120):null),
+   endTime:clock(x.row.finishdatetime)||clock(x.row.backdatetime)||clock(x.row.leavedatetime)||clock(x.row.arrivaldatetime),
    origin:x.row.pickuppoint||null,destination:x.row.destination||null,seats:Number(x.row.seats)||null,
    currentDriver:x.contract.driver,currentVehicle:x.contract.vehicle,protected:true
   }));
@@ -106,6 +106,15 @@ export default async function handler(req:any,res:any){
   // route plus the mandatory 30-minute vehicle check period. Do not invent a
   // departure time when the route itself is unresolved.
   for(const job of jobs){
+   // When the export has no finish time, use the routed passenger journey
+   // duration, plus the configured five-minute contingency. Never assume a
+   // blanket two-hour duty block, which creates false overlaps and blocks
+   // vehicles from legitimate later circuit legs.
+   if(!job.endTime&&job.pickupTime&&job.origin&&job.destination){
+    const key=job.origin.trim().toLocaleLowerCase("en-GB")+"|"+job.destination.trim().toLocaleLowerCase("en-GB");
+    const journey=matrix.travelMinutes[key];
+    if(Number.isFinite(journey))job.endTime=addMinutes(job.pickupTime,Number(journey)+5);
+   }
    if(!job.startTime&&job.pickupTime&&job.origin){
     const key=depot.trim().toLocaleLowerCase("en-GB")+"|"+job.origin.trim().toLocaleLowerCase("en-GB");
     const firstLeg=matrix.travelMinutes[key];
