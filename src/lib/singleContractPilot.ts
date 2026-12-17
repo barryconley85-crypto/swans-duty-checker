@@ -19,7 +19,7 @@ const minutes=(value:string):number|null=>{const m=String(value??"").match(/^(\d
 const key=(value:string)=>value.trim().toLocaleLowerCase("en-GB");
 const pairKey=(from:string,to:string)=>`${key(from)}|${key(to)}`;
 const route=(matrix:Record<string,number>,from:string,to:string)=>{const v=matrix[pairKey(from,to)];return Number.isFinite(v)&&v>=0?v:null;};
-const distance=(matrix:Record<string,number>|undefined,from:string,to:string)=>{const v=matrix?.[pairKey(from,to)];return Number.isFinite(v)&&v>=0?v:null;};
+const distance=(matrix:Record<string,number>|undefined,from:string,to:string):number|null=>{const v=matrix?.[pairKey(from,to)];return typeof v==="number"&&Number.isFinite(v)&&v>=0?v:null;};
 type Job=PilotDuty&{start:number;end:number};
 type Path={items:Job[];productive:number;deadheadMinutes:number;deadheadKm:number|null;score:number;lastLocation:string;end:number;lastLegMinutes:number;lastLegKm:number|null};
 const MINUTE_WEIGHT=1.5;
@@ -44,7 +44,7 @@ export function buildSingleContractPilot(input:{
  // The job graph is chronological, so dynamic programming finds the best
  // feasible path without enumerating every possible combination.
  const states:Path[]=[];
- let best:Path|null=null;
+ const best:{value:Path|null}={value:null};
  const makeScore=(productive:number,deadheadMinutes:number,deadheadKm:number|null,jobCount:number)=>
   productive-MINUTE_WEIGHT*deadheadMinutes-(deadheadKm===null?0:KM_WEIGHT*deadheadKm)+JOB_BONUS*jobCount;
  const consider=(path:Path)=>{
@@ -54,7 +54,7 @@ export function buildSingleContractPilot(input:{
   const totalMinutes=path.deadheadMinutes+returnMinutes;
   const totalKm=path.deadheadKm===null||returnKm===null?null:path.deadheadKm+returnKm;
   const score=makeScore(path.productive,totalMinutes,totalKm,path.items.length);
-  if(!best||score>best.score)best={...path,deadheadMinutes:totalMinutes,deadheadKm:totalKm,score,lastLegMinutes:returnMinutes,lastLegKm:returnKm};
+  if(!best.value||score>best.value.score)best.value={...path,deadheadMinutes:totalMinutes,deadheadKm:totalKm,score,lastLegMinutes:returnMinutes,lastLegKm:returnKm};
  };
  const startState:Path={items:[],productive:0,deadheadMinutes:0,deadheadKm:0,score:0,lastLocation:contract.am.destination,end:amEnd,lastLegMinutes:0,lastLegKm:0};
  consider(startState);
@@ -77,7 +77,7 @@ export function buildSingleContractPilot(input:{
   states[j]=bestEnding??{...startState,items:[job],productive:job.end-job.start,deadheadMinutes:Number.POSITIVE_INFINITY,deadheadKm:null,score:Number.NEGATIVE_INFINITY,lastLocation:job.destination,end:job.end};
   if(bestEnding)consider(bestEnding);
  }
- const chosen=best?.items??[],chosenIds=new Set(chosen.map(x=>x.id));
+ const chosen:Job[]=best.value?.items??[],chosenIds=new Set(chosen.map(x=>x.id));
  for(const duty of valid){
   if(chosenIds.has(duty.id))continue;
   const previous=[...chosen].filter(x=>x.start<duty.start).at(-1);
@@ -92,7 +92,7 @@ export function buildSingleContractPilot(input:{
   return {id:job.id,startTime:job.startTime,endTime:job.endTime,origin:job.origin,destination:job.destination,passengers:job.passengers,currentVehicle:job.currentVehicle,repositionMinutes,repositionDistanceKm,explanation:`From ${from}: ${repositionMinutes} min${repositionDistanceKm===null?"":` / ${repositionDistanceKm.toFixed(1)} km`} reposition, then duty ${job.startTime} to ${job.endTime}.`};
  });
  const returnMinutes=route(travelMinutes,previousLocation,contract.pm.origin),returnDistanceKm=distance(travelDistance,previousLocation,contract.pm.origin);
- const deadheadMinutes=best?.deadheadMinutes??0,deadheadDistanceKm=best?.deadheadKm??null;
+ const deadheadMinutes=best.value?.deadheadMinutes??0,deadheadDistanceKm=best.value?.deadheadKm??null;
  const notes=[
   `Protected AM duty: ${contract.am.startTime}-${contract.am.endTime}.`,
   `Protected PM duty: ${contract.pm.startTime}-${contract.pm.endTime}.`,
@@ -103,5 +103,5 @@ export function buildSingleContractPilot(input:{
  if(Object.keys(travelDistance).length===0)notes.push("Road distance data was unavailable, so the score used road travel time only.");
  if(returnMinutes===null)notes.push(`No route estimate is available from ${previousLocation} back to the PM contract at ${contract.pm.origin}; the plan needs route review.`);
  else if(previousEnd+returnMinutes>pmStart)notes.push(`The selected sequence cannot reach the PM contract: ${returnMinutes} min return journey is required.`);
- return {vehicle:contract.vehicle,selected,rejected,productiveMinutes:best?.productive??0,deadheadMinutes,deadheadDistanceKm,returnMinutes,returnDistanceKm,availableGapMinutes:gap,score:best?.score??0,notes};
+ return {vehicle:contract.vehicle,selected,rejected,productiveMinutes:best.value?.productive??0,deadheadMinutes,deadheadDistanceKm,returnMinutes,returnDistanceKm,availableGapMinutes:gap,score:best.value?.score??0,notes};
 }
