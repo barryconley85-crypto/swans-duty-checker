@@ -52,7 +52,7 @@ export default function AllocationTest(){
  };
  const runPilot=async()=>{
   if(!importId||!testDate)return;setBusy(true);setError("");setResult(null);
-  try{const response=await fetch("/api/test-two-contract-pilot",{method:"POST",headers:{"Content-Type":"application/json"},cache:"no-store",body:JSON.stringify({importId,testDate})});const data=await response.json();if(!response.ok)throw new Error(data.error||"Two-contract pilot failed");setResult(data);}
+  try{const response=await fetch("/api/test-macclesfield-pilot",{method:"POST",headers:{"Content-Type":"application/json"},cache:"no-store",body:JSON.stringify({importId,testDate})});const data=await response.json();if(!response.ok)throw new Error(data.error||"Two-contract pilot failed");setResult(data);}
   catch(e){setError(e instanceof Error?e.message:"Two-contract pilot failed");}finally{setBusy(false);}
  };
  return <section className="allocation-test macc-pilot">
