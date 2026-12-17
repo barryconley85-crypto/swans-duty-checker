@@ -180,6 +180,38 @@ async function matrixBatch(edges:Edge[]){
 /** Build a complete travel-time matrix for a bounded set of known physical locations.
  * Uses one matrix request first; the existing batched/retry route path is the fallback.
  */
+async function matrixDistanceBatch(edges:Edge[]){
+  const points:Point[]=[];const index=new Map<string,number>();
+  const idx=(p:Point)=>{const k=pointKey(p),old=index.get(k);if(old!==undefined)return old;const i=points.length;points.push(p);index.set(k,i);return i};
+  const pairs=edges.map(e=>({from:idx(e.from),to:idx(e.to),key:e.key}));
+  const sources=[...new Set(pairs.map(p=>p.from))],destinations=[...new Set(pairs.map(p=>p.to))];
+  const orsKey=process.env.OPENROUTESERVICE_API_KEY;
+  if(orsKey){
+    try{
+      const r=await fetchTimeout("https://api.openrouteservice.org/v2/matrix/driving-car",{method:"POST",headers:{"Content-Type":"application/json","Authorization":orsKey,"User-Agent":"Swans-Duty-Checker/1.0"},body:JSON.stringify({locations:points,sources,destinations,metrics:["distance"],units:"km"})},12000);
+      if(r.ok){const j:any=await r.json(),out=new Map<string,number>();for(const p of pairs){const d=j.distances?.[p.from]?.[destinations.indexOf(p.to)];if(d!=null)out.set(p.key,Number(d));}if(out.size===pairs.length)return out;}
+    }catch{}
+  }
+  const out=new Map<string,number>();
+  const batches:Edge[][]=[];for(let i=0;i<edges.length;i+=20)batches.push(edges.slice(i,i+20));
+  for(let i=0;i<batches.length;i+=2){
+    const results=await Promise.all(batches.slice(i,i+2).map(async batch=>{
+      try{
+        const ps:Point[]=[];const ix=new Map<string,number>();const get=(p:Point)=>{const k=pointKey(p),v=ix.get(k);if(v!==undefined)return v;const n=ps.length;ps.push(p);ix.set(k,n);return n};
+        const pairs=batch.map(e=>({from:get(e.from),to:get(e.to),key:e.key}));
+        const sources=[...new Set(pairs.map(p=>p.from))],destinations=[...new Set(pairs.map(p=>p.to))];
+        const u=new URL("https://router.project-osrm.org/table/v1/driving/"+ps.map(p=>p.join(",")).join(";"));
+        u.searchParams.set("sources",sources.join(";"));u.searchParams.set("destinations",destinations.join(";"));u.searchParams.set("annotations","distance");
+        const response=await fetchTimeout(u,{headers:{"User-Agent":"Swans-Duty-Checker/1.0"}},12000);if(!response.ok)return [];
+        const j:any=await response.json();if(j.code!=="Ok")return [];
+        const destIndex=new Map(destinations.map((v,i)=>[v,i]));
+        return pairs.flatMap(p=>{const d=j.distances?.[sources.indexOf(p.from)]?.[destIndex.get(p.to)!];return d==null?[]:[[p.key,Number(d)/1000] as const]});
+      }catch{return []}
+    }));
+    for(const batchResult of results)for(const [k,v] of batchResult)out.set(k,v);
+  }
+  return out;
+}
 export async function routeMatrix(locations:string[], master:Record<string,string>={}, pointOverrides:Record<string,Point>={}){
   const unique=[...new Set(locations.map(x=>String(x??"").trim()).filter(Boolean))];
   const points=await geocodeMany(unique.filter(x=>!pointOverrides[x]),process.env.OPENROUTESERVICE_API_KEY,master);
@@ -192,7 +224,7 @@ export async function routeMatrix(locations:string[], master:Record<string,strin
       edges.push({key:edgeKey(a,b),from:a,to:b});
     }
   }
-  let matrix=new Map<string,number>();
+  let matrix=new Map<string,number>(),distanceMatrix=new Map<string,number>();
   if(edges.length){
     try{matrix=await matrixBatch(edges)}catch{matrix=new Map<string,number>()}
     if(matrix.size<edges.length){
@@ -202,14 +234,17 @@ export async function routeMatrix(locations:string[], master:Record<string,strin
         for(const [key,value] of retry)matrix.set(key,value);
       }
     }
+    distanceMatrix=await matrixDistanceBatch(edges);
   }
-  const result:Record<string,number>={};
+  const result:Record<string,number>={},distanceResult:Record<string,number>={};
   for(const from of unique)for(const to of unique){
     const a=points.get(from),b=points.get(to);if(!a||!b)continue;
     const value=matrix.get(edgeKey(a,b));
-    if(value!==undefined)result[from.trim().toLocaleLowerCase("en-GB")+"|"+to.trim().toLocaleLowerCase("en-GB")]=value;
+    const k=from.trim().toLocaleLowerCase("en-GB")+"|"+to.trim().toLocaleLowerCase("en-GB");
+    if(value!==undefined)result[k]=value;
+    const distance=distanceMatrix.get(edgeKey(a,b));if(distance!==undefined)distanceResult[k]=distance;
   }
-  return {travelMinutes:result,unresolved:unique.filter(x=>!points.has(x)),locationCount:unique.length,edgeCount:edges.length,calculatedEdges:Object.keys(result).length};
+  return {travelMinutes:result,travelDistanceKm:distanceResult,unresolved:unique.filter(x=>!points.has(x)),locationCount:unique.length,edgeCount:edges.length,calculatedEdges:Object.keys(result).length};
 }
 
 export async function routeEdges(edges:Edge[]){
