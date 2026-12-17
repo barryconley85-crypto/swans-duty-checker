@@ -180,9 +180,10 @@ async function matrixBatch(edges:Edge[]){
 /** Build a complete travel-time matrix for a bounded set of known physical locations.
  * Uses one matrix request first; the existing batched/retry route path is the fallback.
  */
-export async function routeMatrix(locations:string[], master:Record<string,string>={}){
+export async function routeMatrix(locations:string[], master:Record<string,string>={}, pointOverrides:Record<string,Point>={}){
   const unique=[...new Set(locations.map(x=>String(x??"").trim()).filter(Boolean))];
-  const points=await geocodeMany(unique,process.env.OPENROUTESERVICE_API_KEY,master);
+  const points=await geocodeMany(unique.filter(x=>!pointOverrides[x]),process.env.OPENROUTESERVICE_API_KEY,master);
+  for(const [label,point] of Object.entries(pointOverrides))if(unique.includes(label))points.set(label,point);
   const edges:Edge[]=[];
   for(const from of unique){
     const a=points.get(from);if(!a)continue;
