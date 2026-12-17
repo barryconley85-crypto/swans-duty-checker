@@ -181,35 +181,26 @@ async function matrixBatch(edges:Edge[]){
  * Uses one matrix request first; the existing batched/retry route path is the fallback.
  */
 async function matrixDistanceBatch(edges:Edge[]){
-  const points:Point[]=[];const index=new Map<string,number>();
-  const idx=(p:Point)=>{const k=pointKey(p),old=index.get(k);if(old!==undefined)return old;const i=points.length;points.push(p);index.set(k,i);return i};
-  const pairs=edges.map(e=>({from:idx(e.from),to:idx(e.to),key:e.key}));
-  const sources=[...new Set(pairs.map(p=>p.from))],destinations=[...new Set(pairs.map(p=>p.to))];
-  const orsKey=process.env.OPENROUTESERVICE_API_KEY;
-  if(orsKey){
-    try{
-      const r=await fetchTimeout("https://api.openrouteservice.org/v2/matrix/driving-car",{method:"POST",headers:{"Content-Type":"application/json","Authorization":orsKey,"User-Agent":"Swans-Duty-Checker/1.0"},body:JSON.stringify({locations:points,sources,destinations,metrics:["distance"],units:"km"})},12000);
-      if(r.ok){const j:any=await r.json(),out=new Map<string,number>();for(const p of pairs){const d=j.distances?.[p.from]?.[destinations.indexOf(p.to)];if(d!=null)out.set(p.key,Number(d));}if(out.size===pairs.length)return out;}
-    }catch{}
-  }
+  const unique=[...new Map(edges.flatMap(e=>[[pointKey(e.from),e.from] as const,[pointKey(e.to),e.to] as const])).values()];
+  const chunks:Point[][]=[];for(let i=0;i<unique.length;i+=40)chunks.push(unique.slice(i,i+40));
   const out=new Map<string,number>();
-  const batches:Edge[][]=[];for(let i=0;i<edges.length;i+=20)batches.push(edges.slice(i,i+20));
-  for(let i=0;i<batches.length;i+=2){
-    const results=await Promise.all(batches.slice(i,i+2).map(async batch=>{
-      try{
-        const ps:Point[]=[];const ix=new Map<string,number>();const get=(p:Point)=>{const k=pointKey(p),v=ix.get(k);if(v!==undefined)return v;const n=ps.length;ps.push(p);ix.set(k,n);return n};
-        const pairs=batch.map(e=>({from:get(e.from),to:get(e.to),key:e.key}));
-        const sources=[...new Set(pairs.map(p=>p.from))],destinations=[...new Set(pairs.map(p=>p.to))];
-        const u=new URL("https://router.project-osrm.org/table/v1/driving/"+ps.map(p=>p.join(",")).join(";"));
-        u.searchParams.set("sources",sources.join(";"));u.searchParams.set("destinations",destinations.join(";"));u.searchParams.set("annotations","distance");
-        const response=await fetchTimeout(u,{headers:{"User-Agent":"Swans-Duty-Checker/1.0"}},12000);if(!response.ok)return [];
-        const j:any=await response.json();if(j.code!=="Ok")return [];
-        const destIndex=new Map(destinations.map((v,i)=>[v,i]));
-        return pairs.flatMap(p=>{const d=j.distances?.[sources.indexOf(p.from)]?.[destIndex.get(p.to)!];return d==null?[]:[[p.key,Number(d)/1000] as const]});
-      }catch{return []}
-    }));
-    for(const batchResult of results)for(const [k,v] of batchResult)out.set(k,v);
-  }
+  const tasks:Array<()=>Promise<void>>=[];
+  for(const src of chunks)for(const dst of chunks)tasks.push(async()=>{
+    const points=[...new Map([...src,...dst].map(p=>[pointKey(p),p] as const)).values()];
+    const ix=new Map(points.map((p,i)=>[pointKey(p),i]));
+    const sources=src.map(p=>ix.get(pointKey(p))!),destinations=dst.map(p=>ix.get(pointKey(p))!);
+    try{
+      const u=new URL("https://router.project-osrm.org/table/v1/driving/"+points.map(p=>p.join(",")).join(";"));
+      u.searchParams.set("sources",sources.join(";"));u.searchParams.set("destinations",destinations.join(";"));u.searchParams.set("annotations","distance");
+      const response=await fetchTimeout(u,{headers:{"User-Agent":"Swans-Duty-Checker/1.0"}},12000);
+      if(!response.ok)return;const j:any=await response.json();if(j.code!=="Ok")return;
+      for(let i=0;i<src.length;i++)for(let k=0;k<dst.length;k++){
+        const metres=j.distances?.[i]?.[k];if(metres==null)continue;
+        out.set(edgeKey(src[i],dst[k]),Number(metres)/1000);
+      }
+    }catch{}
+  });
+  for(let i=0;i<tasks.length;i+=4)await Promise.all(tasks.slice(i,i+4).map(run=>run()));
   return out;
 }
 export async function routeMatrix(locations:string[], master:Record<string,string>={}, pointOverrides:Record<string,Point>={}){
