@@ -12,11 +12,11 @@ const parseCsv=(text:string)=>{
  const headers=(rows.shift()??[]).map(x=>x.trim().toLowerCase().replace(/[\s_-]+/g,""));
  return rows.map(vals=>Object.fromEntries(headers.map((h,i)=>[h,(vals[i]??"").trim()])));
 };
-const clock=(v:string)=>{const m=String(v??"").trim().match(/^(\d{1,2}):(\d{2})(?::\d{2}(?:\.\d+)?)?(?:Z|[+-]\d{2}:?\d{2})?$/);if(!m)return null;const h=Number(m[1]),minute=Number(m[2]);return h<=23&&minute<=59?String(h).padStart(2,"0")+":"+m[2]:null;};
+const clock=(v:string)=>{const m=String(v??"").trim().match(/(\d{1,2}):(\d{2})(?::\d{2}(?:\.\d+)?)?/);if(!m)return null;const h=Number(m[1]),minute=Number(m[2]);return h<=23&&minute<=59?String(h).padStart(2,"0")+":"+m[2]:null;};
 const day=(v:string)=>{const m=String(v??"").match(/^(\d{1,2})\/(\d{1,2})\/(\d{4})/);return m?m[1].padStart(2,"0")+"/"+m[2].padStart(2,"0")+"/"+m[3]:null;};
 const reg=(v:string)=>String(v??"").toUpperCase().trim().replace(/[ ]+(TM|CH)$/,"").replace(/[^A-Z0-9]/g,"");
 const excluded=(r:any)=>/cleaning|stewarts/i.test([r.pickuppoint,r.destination,r.clientreference1,r.clientreference2,r.company].filter(Boolean).join(" "));
-const num=(v:any)=>{if(v==null||v==="")return null;const m=String(v).match(/\\d+/);return m?Number(m[0]):null;};
+const num=(v:any)=>{if(v==null||v==="")return null;const m=String(v).match(/\d+/);return m?Number(m[0]):null;};
 const validPoint=(lat:any,lon:any):lat is number=>Number.isFinite(Number(lat))&&Number.isFinite(Number(lon))&&Number(lat)>=-90&&Number(lat)<=90&&Number(lon)>=-180&&Number(lon)<=180;
 const coordPair=(r:any,latKeys:string[],lonKeys:string[]):Point|null=>{
  const lat=latKeys.map(k=>r[k]).find(v=>v!==undefined&&v!==""),lon=lonKeys.map(k=>r[k]).find(v=>v!==undefined&&v!=="");
