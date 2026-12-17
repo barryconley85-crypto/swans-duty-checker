@@ -16,7 +16,7 @@ const clock=(v:string)=>{const m=String(v??"").match(/(?:^|\s)(\d{1,2}):(\d{2})(
 const day=(v:string)=>{const m=String(v??"").match(/^(\d{1,2})\/(\d{1,2})\/(\d{4})/);return m?m[1].padStart(2,"0")+"/"+m[2].padStart(2,"0")+"/"+m[3]:null;};
 const reg=(v:string)=>String(v??"").toUpperCase().trim().replace(/[ ]+(TM|CH)$/,"").replace(/[^A-Z0-9]/g,"");
 const excluded=(r:any)=>/cleaning|stewarts/i.test([r.pickuppoint,r.destination,r.clientreference1,r.clientreference2,r.company].filter(Boolean).join(" "));
-const num=(v:any)=>v==null||v===""?null:Number(v);
+const num=(v:any)=>{if(v==null||v==="")return null;const m=String(v).match(/\\d+/);return m?Number(m[0]):null;};
 const validPoint=(lat:any,lon:any):lat is number=>Number.isFinite(Number(lat))&&Number.isFinite(Number(lon))&&Number(lat)>=-90&&Number(lat)<=90&&Number(lon)>=-180&&Number(lon)<=180;
 const coordPair=(r:any,latKeys:string[],lonKeys:string[]):Point|null=>{
  const lat=latKeys.map(k=>r[k]).find(v=>v!==undefined&&v!==""),lon=lonKeys.map(k=>r[k]).find(v=>v!==undefined&&v!=="");
@@ -76,10 +76,10 @@ export default async function handler(req:any,res:any){
   ];
   const source=rows.filter(r=>day(r.startdatetime)===date&&!excluded(r));
   const candidates:PilotDuty[]=[];const coordByLabel=new Map<string,Point>();
-  const pickupLat=["pickuplatitude","originlatitude","pickup_lat","origin_lat","pickuplat","originlat","startlatitude"];
-  const pickupLon=["pickuplongitude","originlongitude","pickup_lon","origin_lon","pickuplon","originlon","startlongitude"];
-  const destLat=["destinationlatitude","dropofflatitude","droplatitude","destination_lat","dropoff_lat","destlat","droplat","endlatitude"];
-  const destLon=["destinationlongitude","dropofflongitude","droplongitude","destination_lon","dropoff_lon","destlon","droplon","endlongitude"];
+  const pickupLat=["pickuplatitude","originlatitude","pickuplat","originlat","startlatitude"];
+  const pickupLon=["pickuplongitude","originlongitude","pickuplon","originlon","startlongitude"];
+  const destLat=["destinationlatitude","dropofflatitude","droplatitude","destinationlat","dropofflat","destlat","droplat","endlatitude"];
+  const destLon=["destinationlongitude","dropofflongitude","droplongitude","destinationlon","dropofflon","destlon","droplon","endlongitude"];
   for(let i=0;i<source.length;i++){
    const r=source[i],start=clock(r.pickupdatetime)||clock(r.startdatetime),end=clock(r.finishdatetime)||clock(r.backdatetime)||clock(r.leavedatetime)||clock(r.arrivaldatetime);
    if(!start||!end)continue;
