@@ -46,7 +46,7 @@ function makeContract(row:Master){
 export default async function handler(req:any,res:any){
  try{
   if(req.method!=="POST")return res.status(405).json({error:"POST required"});
-  const {importId,testDate}=req.body??{};if(!importId)return res.status(400).json({error:"Upload the Daily Orders CSV first"});
+  const {importId,testDate,coordinateCsv}=req.body??{};if(!importId)return res.status(400).json({error:"Upload the Daily Orders CSV first"});
   const url=process.env.SUPABASE_URL,pub=process.env.SUPABASE_PUBLISHABLE_KEY,internal=process.env.DUTY_CHECKER_DB_KEY;
   if(!url||!pub||!internal)return res.status(503).json({error:"Supabase is not configured"});
   const db=createClient(url,pub,{global:{headers:{"x-duty-checker-key":internal}}});
@@ -56,7 +56,7 @@ export default async function handler(req:any,res:any){
   ]);
   if(impError)throw impError;if(masterError)throw masterError;
   if(!imp?.raw_text)throw new Error("The uploaded Daily Orders CSV is unavailable.");
-  const rows=parseCsv(imp.raw_text),dates=[...new Set(rows.map(r=>day(r.startdatetime)).filter(Boolean))] as string[];
+  const rows=parseCsv(imp.raw_text),coordinateRows=typeof coordinateCsv==="string"&&coordinateCsv.trim()?parseCsv(coordinateCsv):[],coordinateByBooking=new Map<string,any>();\n  const bookingKey=(v:any)=>String(v??"").toUpperCase().replace(/[^A-Z0-9]/g,"");\n  for(const row of coordinateRows){const key=bookingKey(row.bookingid);if(key)coordinateByBooking.set(key,row);}\n  const dates=[...new Set(rows.map(r=>day(r.startdatetime)).filter(Boolean))] as string[];
   const date=String(testDate||dates[0]||"");if(!date)throw new Error("No service date found in STARTDATETIME.");
   if(dates.length>1&&!testDate)throw new Error("This CSV contains multiple dates. Select one service date.");
   const dayKey=weekday(date);
@@ -75,7 +75,7 @@ export default async function handler(req:any,res:any){
    {code:"MGS-ALT-JUN",name:String(alt.service_name),config:altMade.config,coordinatePoints:altMade.coordinatePoints}
   ];
   const source=rows.filter(r=>day(r.startdatetime)===date&&!excluded(r));
-  const candidates:PilotDuty[]=[];const coordByLabel=new Map<string,Point>();
+  const candidates:PilotDuty[]=[];const coordByLabel=new Map<string,Point>();let coordinateBookingsMatched=0,reportPickupCoordinatesUsed=0,reportDestinationCoordinatesUsed=0;
   const pickupLat=["pickuplatitude","originlatitude","pickuplat","originlat","startlatitude"];
   const pickupLon=["pickuplongitude","originlongitude","pickuplon","originlon","startlongitude"];
   const destLat=["destinationlatitude","dropofflatitude","droplatitude","destinationlat","dropofflat","destlat","droplat","endlatitude"];
@@ -105,6 +105,6 @@ export default async function handler(req:any,res:any){
    for(const j of plan.selected){const original=available.find(x=>x.id===j.id);if(original&&!reg(String(original.currentVehicle||"")))claimedUnallocated.add(j.id);}
    plans.push({serviceCode:c.code,name:c.name,vehicle:c.config.vehicle,capacity:c.config.capacity,contract:c.config,candidateCount:available.length,plan});
   }
-  return res.json({mode:"TWO_CONTRACT_TWO_VEHICLE_PILOT",testDate:date,sourceFilename:imp.filename,proposalOnly:true,plans,routeMatrix:{calculatedEdges:routed.calculatedEdges,edgeCount:routed.edgeCount,unresolved:routed.unresolved,coordinateLocations:coordByLabel.size}});
+  return res.json({mode:"TWO_CONTRACT_TWO_VEHICLE_PILOT",testDate:date,sourceFilename:imp.filename,proposalOnly:true,plans,coordinateReport:{rows:coordinateRows.length,bookingsMatched:coordinateBookingsMatched,pickupCoordinatesUsed:reportPickupCoordinatesUsed,destinationCoordinatesUsed:reportDestinationCoordinatesUsed},routeMatrix:{calculatedEdges:routed.calculatedEdges,edgeCount:routed.edgeCount,unresolved:routed.unresolved,coordinateLocations:coordByLabel.size}});
  }catch(e){return res.status(400).json({error:e instanceof Error?e.message:"Two-contract pilot failed"});}
 }
