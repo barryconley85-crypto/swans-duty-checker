@@ -1,0 +1,1 @@
+alter table public.master_contracts add column if not exists vehicle_capacity integer;
