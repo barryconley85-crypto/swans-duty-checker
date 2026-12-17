@@ -1,0 +1,1 @@
+alter table public.master_contracts add column if not exists am_departure_time time, add column if not exists pm_departure_time time;
