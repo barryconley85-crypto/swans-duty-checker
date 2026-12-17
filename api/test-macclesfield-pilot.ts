@@ -56,7 +56,10 @@ export default async function handler(req:any,res:any){
   ]);
   if(impError)throw impError;if(masterError)throw masterError;
   if(!imp?.raw_text)throw new Error("The uploaded Daily Orders CSV is unavailable.");
-  const rows=parseCsv(imp.raw_text),coordinateRows=typeof coordinateCsv==="string"&&coordinateCsv.trim()?parseCsv(coordinateCsv):[],coordinateByBooking=new Map<string,any>();\n  const bookingKey=(v:any)=>String(v??"").toUpperCase().replace(/[^A-Z0-9]/g,"");\n  for(const row of coordinateRows){const key=bookingKey(row.bookingid);if(key)coordinateByBooking.set(key,row);}\n  const dates=[...new Set(rows.map(r=>day(r.startdatetime)).filter(Boolean))] as string[];
+  const rows=parseCsv(imp.raw_text),coordinateRows=typeof coordinateCsv==="string"&&coordinateCsv.trim()?parseCsv(coordinateCsv):[],coordinateByBooking=new Map<string,any>();
+  const bookingKey=(v:any)=>String(v??"").toUpperCase().replace(/[^A-Z0-9]/g,"");
+  for(const row of coordinateRows){const key=bookingKey(row.bookingid);if(key)coordinateByBooking.set(key,row);}
+  const dates=[...new Set(rows.map(r=>day(r.startdatetime)).filter(Boolean))] as string[];
   const date=String(testDate||dates[0]||"");if(!date)throw new Error("No service date found in STARTDATETIME.");
   if(dates.length>1&&!testDate)throw new Error("This CSV contains multiple dates. Select one service date.");
   const dayKey=weekday(date);
