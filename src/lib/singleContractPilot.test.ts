@@ -10,11 +10,11 @@ describe("buildSingleContractPilot route-aware optimisation",()=>{
   const distances:Record<string,number>={};
   const set=(a:string,b:string,m:number,km:number)=>{times[key(a,b)]=m;distances[key(a,b)]=km;};
   set("School","Far pickup",40,35);set("Far destination","School",40,35);
-  set("School","Near pickup",5,3);set("Near destination","Near pickup",5,3);set("Near pickup","School",5,3);
+  set("School","Near pickup",5,3);set("Near destination","Near destination",0,0);set("Near pickup","School",5,3);
   set("Near destination","School",5,3);set("Far destination","Near pickup",60,50);set("Near destination","Far pickup",60,50);
   const result=buildSingleContractPilot({contract,availableJobs:jobs,travelMinutes:times,travelDistanceKm:distances});
   expect(result.selected.map(x=>x.id)).toEqual(["local-1","local-2"]);
-  expect(result.deadheadDistanceKm).toBe(9);
+  expect(result.deadheadDistanceKm).toBe(6);
  });
  it("rejects work that cannot return to the protected PM start",()=>{
   const jobs=[job("late","14:30","15:20","Near pickup","Far destination")];
