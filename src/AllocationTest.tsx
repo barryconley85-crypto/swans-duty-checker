@@ -44,7 +44,7 @@ function ContractPlan({item,sourceDate}:{item:any;sourceDate:string}){
 }
 export default function AllocationTest(){
  const [result,setResult]=useState<Result|null>(null),[busy,setBusy]=useState(false),[error,setError]=useState("");
- const [importId,setImportId]=useState(""),[dates,setDates]=useState<string[]>([]),[testDate,setTestDate]=useState("");
+ const [importId,setImportId]=useState(""),[dates,setDates]=useState<string[]>([]),[testDate,setTestDate]=useState(""),[coordinateCsv,setCoordinateCsv]=useState("");
  const upload=async(file:File)=>{
   setBusy(true);setError("");setResult(null);setImportId("");setDates([]);setTestDate("");
   try{const csv=await file.text(),availableDates=serviceDates(csv);if(!availableDates.length)throw new Error("No service dates could be read from STARTDATETIME.");const form=new FormData();form.append("file",file);const imported=await fetch("/api/import",{method:"POST",body:form}),imp=await imported.json();if(!imported.ok||!imp.importId)throw new Error(imp.error||"Daily Orders import failed");setImportId(imp.importId);setDates(availableDates);setTestDate(availableDates[0]);}
@@ -52,7 +52,7 @@ export default function AllocationTest(){
  };
  const runPilot=async()=>{
   if(!importId||!testDate)return;setBusy(true);setError("");setResult(null);
-  try{const response=await fetch("/api/test-macclesfield-pilot",{method:"POST",headers:{"Content-Type":"application/json"},cache:"no-store",body:JSON.stringify({importId,testDate})});const data=await response.json();if(!response.ok)throw new Error(data.error||"Two-contract pilot failed");setResult(data);}
+  try{const response=await fetch("/api/test-macclesfield-pilot",{method:"POST",headers:{"Content-Type":"application/json"},cache:"no-store",body:JSON.stringify({importId,testDate,coordinateCsv})});const data=await response.json();if(!response.ok)throw new Error(data.error||"Two-contract pilot failed");setResult(data);}
   catch(e){setError(e instanceof Error?e.message:"Two-contract pilot failed");}finally{setBusy(false);}
  };
  return <section className="allocation-test macc-pilot">
@@ -60,7 +60,7 @@ export default function AllocationTest(){
   <article className="allocation-panel">
    <div className="allocation-panel-title"><div><label>RUN THE TWO-VEHICLE PILOT</label><h2>Upload the Daily Orders CSV</h2></div><span className="test-chip">{busy?"RUNNING…":"YT20EPO + YD22 BYH"}</span></div>
    <p className="allocation-help">The test considers Macclesfield College 1 (YT20EPO, 57 seats) and Altrincham Juniors (YD22 BYH, 53 seats). It only considers unallocated work or work already assigned to the relevant vehicle. A job cannot be proposed to both vehicles, work assigned to other vehicles is left alone, and nothing is written back to Coach Manager.</p>
-   <label className="upload">Choose Daily Orders CSV<input type="file" accept=".csv,text/csv" disabled={busy} onChange={e=>{const f=e.target.files?.[0];if(f)upload(f);e.currentTarget.value="";}}/></label>
+   <label className="upload">Choose Daily Orders CSV<input type="file" accept=".csv,text/csv" disabled={busy} onChange={e=>{const f=e.target.files?.[0];if(f)upload(f);e.currentTarget.value="";}}/></label><label className="upload" style={{marginLeft:12}}>Optional: Choose allocation coordinates CSV<input type="file" accept=".csv,text/csv" disabled={busy} onChange={async e=>{const f=e.target.files?.[0];if(f){setCoordinateCsv(await f.text());setResult(null);}e.currentTarget.value="";}}/></label><p className="allocation-help">{coordinateCsv?"Coordinate report loaded. Booking IDs will be matched to Daily Orders.":"If supplied, the allocation report provides preferred pickup and destination coordinates. Missing coordinates are looked up automatically."}</p>
    {dates.length>0&&<div className="allocation-date-picker" style={{display:"flex",gap:12,alignItems:"center",flexWrap:"wrap",marginTop:16}}><label htmlFor="pilot-service-date">Choose service date</label><select id="pilot-service-date" value={testDate} disabled={busy} onChange={e=>{setTestDate(e.target.value);setResult(null);}}>{dates.map(d=><option key={d} value={d}>{d}</option>)}</select><button type="button" disabled={busy||!importId||!testDate} onClick={runPilot}>{busy?"Running…":"Run both contracts"}</button><span>{dates.length} day{dates.length===1?"":"s"} found in the uploaded file</span></div>}
    {error&&<div className="allocation-warning"><AlertTriangle size={17}/><div><b>Test could not run</b><p>{error}</p></div></div>}
   </article>
