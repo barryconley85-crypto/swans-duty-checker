@@ -1,5 +1,5 @@
 import {useEffect,useMemo,useState} from "react";
-import {Save,RefreshCw,Search,Lock,Plus,Trash2,ArrowUp,ArrowDown,Route,MapPin,Clock,AlertTriangle} from "lucide-react";
+import {Save,RefreshCw,Search,Lock,Plus,Trash2,ArrowUp,ArrowDown,Route,MapPin,Clock,AlertTriangle,ArrowLeftRight} from "lucide-react";
 import "./master-contracts.css";
 
 type RouteStop={name:string;address:string;latitude:number|null;longitude:number|null;dwellMinutes:number};
@@ -18,11 +18,11 @@ const defaultRoute=():RouteStop[]=>[emptyStop("Start"),emptyStop("Finish")];
 const blank:Contract={service_code:"",contract_name:"",service_name:"",service_type:"SCHOOL",regular_driver:"",regular_vehicle:"",start_area:"",start_location:"",am_arrival_time:"",am_average_minutes:null,finish_area:"",finish_location:"",pm_finish_time:"",pm_average_minutes:null,operating_days:["MON","TUE","WED","THU","FRI"],notes:"",active:true,protected:true,am_route:defaultRoute(),pm_route:defaultRoute(),am_route_distance_km:null,am_route_drive_minutes:null,am_route_planning_minutes:null,am_route_calculated_at:null,pm_route_distance_km:null,pm_route_drive_minutes:null,pm_route_planning_minutes:null,pm_route_calculated_at:null};
 const days=["MON","TUE","WED","THU","FRI","SAT","SUN"];
 const fmt=(n:number|null|undefined)=>n==null?"Not calculated":n+" min";
-function RouteEditor({direction,stops,onChange,onCalculate,busy,result}:{direction:"AM"|"PM";stops:RouteStop[];onChange:(v:RouteStop[])=>void;onCalculate:()=>void;busy:boolean;result:RouteResult|null}){
+function RouteEditor({direction,stops,onChange,onCalculate,onCopyReverse,busy,result}:{direction:"AM"|"PM";stops:RouteStop[];onChange:(v:RouteStop[])=>void;onCalculate:()=>void;onCopyReverse?:()=>void;busy:boolean;result:RouteResult|null}){
  const update=(i:number,key:keyof RouteStop,value:any)=>onChange(stops.map((s,n)=>n===i?{...s,[key]:value}:s));
  const move=(i:number,delta:number)=>{const next=[...stops],to=i+delta;if(to<0||to>=next.length)return;[next[i],next[to]]=[next[to],next[i]];onChange(next)};
  return <section className="route-builder">
-  <div className="route-builder-head"><div><label>{direction} ROUTE</label><h3>{direction==="AM"?"Morning journey":"Afternoon journey"}</h3><p>Enter stops in the order the coach travels. Add a postcode/address or precise coordinates for each stop.</p></div><button type="button" onClick={()=>onChange([...stops,emptyStop("Stop "+(stops.length+1))])}><Plus size={14}/> Add stop</button></div>
+  <div className="route-builder-head"><div><label>{direction} ROUTE</label><h3>{direction==="AM"?"Morning journey":"Afternoon journey"}</h3><p>Enter stops in the order the coach travels. Add a postcode/address or precise coordinates for each stop.</p></div><div className="route-header-actions">{direction==="AM"&&onCopyReverse&&<button type="button" onClick={onCopyReverse} disabled={stops.length<2}><ArrowLeftRight size={14}/> Copy AM route to PM (reverse)</button>}<button type="button" onClick={()=>onChange([...stops,emptyStop("Stop "+(stops.length+1))])}><Plus size={14}/> Add stop</button></div></div>
   <div className="route-stop-list">{stops.map((stop,i)=><div className="route-stop" key={i}>
    <div className="route-stop-index">{i+1}</div>
    <label>Stop name<input value={stop.name} onChange={e=>update(i,"name",e.target.value)} placeholder={i===0?"Starting point":i===stops.length-1?"Destination":"Pickup / drop-off"}/></label>
@@ -67,7 +67,7 @@ export default function MasterContracts(){
  <label className="master-wide">Notes / exceptions<textarea rows={3} value={draft.notes??""} onChange={e=>update("notes",e.target.value)}/></label>
  </div>
  <div className="route-builder-intro"><MapPin size={17}/><div><b>Contract route builder</b><span>Build the actual ordered route for each direction. Coordinates are saved with every stop. The route calculation returns road distance, driving time and a five-minute planning contingency.</span></div></div>
- <RouteEditor direction="AM" stops={draft.am_route??[]} onChange={v=>update("am_route",v)} onCalculate={()=>calculateRoute("AM")} busy={routeBusy==="AM"} result={routeResults.AM}/>
+ <RouteEditor direction="AM" stops={draft.am_route??[]} onChange={v=>update("am_route",v)} onCalculate={()=>calculateRoute("AM")} onCopyReverse={()=>{const reversed=[...(draft.am_route??[])].reverse().map(stop=>({...stop}));setDraft(old=>old?({...old,pm_route:reversed,pm_route_distance_km:null,pm_route_drive_minutes:null,pm_route_planning_minutes:null,pm_route_calculated_at:null}):old);setRouteResults(old=>({...old,PM:null}));setNotice("AM route copied to PM in reverse order. Check any different afternoon stops, then calculate the PM route separately.")}} busy={routeBusy==="AM"} result={routeResults.AM}/>
  <RouteEditor direction="PM" stops={draft.pm_route??[]} onChange={v=>update("pm_route",v)} onCalculate={()=>calculateRoute("PM")} busy={routeBusy==="PM"} result={routeResults.PM}/>
  <div className="master-days"><b>Operating days</b>{days.map(d=><label key={d}><input type="checkbox" checked={(draft.operating_days??[]).includes(d)} onChange={e=>update("operating_days",e.target.checked?[...(draft.operating_days??[]),d]:draft.operating_days.filter(x=>x!==d))}/>{d}</label>)}</div>
  <div className="master-toggles"><label><input type="checkbox" checked={draft.protected} onChange={e=>update("protected",e.target.checked)}/> Protect this regular contract allocation</label><label><input type="checkbox" checked={draft.active} onChange={e=>update("active",e.target.checked)}/> Active service</label></div>
