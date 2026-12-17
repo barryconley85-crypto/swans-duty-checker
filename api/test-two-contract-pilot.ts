@@ -1,5 +1,5 @@
 import {createClient} from "@supabase/supabase-js";
-import {geocodeMany,routeEdges} from "./routes.js";
+import {routeMatrix} from "./routes.js";
 import {buildSingleContractPilot,type PilotDuty,type PilotContract} from "../src/lib/singleContractPilot.js";
 
 type Point=[number,number];
@@ -90,17 +90,8 @@ export default async function handler(req:any,res:any){
   }
   for(const c of contracts)for(const [label,point] of c.coordinatePoints)coordByLabel.set(label,point);
   const locations=[...new Set(contracts.flatMap(c=>[c.config.am.destination,c.config.pm.origin]).concat(candidates.flatMap(j=>[j.origin,j.destination])))];
-  const unresolved=locations.filter(x=>!coordByLabel.has(x));
-  const geocoded=await geocodeMany(unresolved);
-  const points=new Map<string,Point>();
-  for(const label of locations){const p=coordByLabel.get(label)||geocoded.get(label);if(p)points.set(label,p);}
-  const origins=[...new Set(contracts.flatMap(c=>[c.config.am.destination]).concat(candidates.map(j=>j.destination)))];
-  const destinations=[...new Set(contracts.flatMap(c=>[c.config.pm.origin]).concat(candidates.map(j=>j.origin)))];
-  const edges=new Map<string,{key:string;from:Point;to:Point}>();
-  for(const from of origins)for(const to of destinations){const a=points.get(from),b=points.get(to);if(a&&b){const key=edgeKey(a,b);edges.set(key,{key,from:a,to:b});}}
-  const routed=await routeEdges([...edges.values()]);
-  const travelMinutes:Record<string,number>={};
-  for(const from of locations)for(const to of locations){const a=points.get(from),b=points.get(to);if(!a||!b)continue;const v=routed.get(edgeKey(a,b));if(v!==undefined)travelMinutes[from.toLocaleLowerCase("en-GB")+"|"+to.toLocaleLowerCase("en-GB")]=v;}
+  const routed=await routeMatrix(locations,{},Object.fromEntries(coordByLabel));
+  const travelMinutes=routed.travelMinutes;
   const plans:any[]=[];const claimedUnallocated=new Set<string>();
   for(const c of contracts){
    const ownReg=reg(c.config.vehicle);
@@ -114,6 +105,6 @@ export default async function handler(req:any,res:any){
    for(const j of plan.selected){const original=available.find(x=>x.id===j.id);if(original&&!reg(String(original.currentVehicle||"")))claimedUnallocated.add(j.id);}
    plans.push({serviceCode:c.code,name:c.name,vehicle:c.config.vehicle,capacity:c.config.capacity,contract:c.config,candidateCount:available.length,plan});
   }
-  return res.json({mode:"TWO_CONTRACT_TWO_VEHICLE_PILOT",testDate:date,sourceFilename:imp.filename,proposalOnly:true,plans,routeMatrix:{calculatedEdges:routed.size,edgeCount:edges.size,unresolved:locations.filter(x=>!points.has(x)),coordinateLocations:coordByLabel.size}});
+  return res.json({mode:"TWO_CONTRACT_TWO_VEHICLE_PILOT",testDate:date,sourceFilename:imp.filename,proposalOnly:true,plans,routeMatrix:{calculatedEdges:routed.calculatedEdges,edgeCount:routed.edgeCount,unresolved:routed.unresolved,coordinateLocations:coordByLabel.size}});
  }catch(e){return res.status(400).json({error:e instanceof Error?e.message:"Two-contract pilot failed"});}
 }
