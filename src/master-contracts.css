@@ -28,3 +28,14 @@
 .route-header-actions{display:flex;align-items:center;gap:7px;flex-wrap:wrap;justify-content:flex-end}
 .route-header-actions button{display:flex;align-items:center;gap:6px}
 @media(max-width:700px){.route-header-actions{justify-content:flex-start}}
+
+
+.two-contract-result{margin-top:22px}
+.two-contract-title{display:flex;align-items:flex-start;justify-content:space-between;gap:14px;margin:0 0 12px}
+.two-contract-title label{font-size:10px;letter-spacing:.14em;font-weight:800;color:#087f78}
+.two-contract-title h2{margin:4px 0;font-size:22px;color:#143544}
+.two-contract-title p{margin:4px 0;color:#607481;font-size:12px}
+.two-contract-summary{display:flex;gap:22px;flex-wrap:wrap;margin:18px 0;padding:14px 16px;border:1px solid #dbe6e2;border-radius:9px;background:#fff}
+.two-contract-summary span{display:flex;gap:6px;align-items:baseline;color:#607481;font-size:12px}
+.two-contract-summary b{font-size:18px;color:#087fa9}
+@media(max-width:700px){.two-contract-title{flex-direction:column}.two-contract-summary{gap:12px}}
