@@ -91,7 +91,7 @@ export default async function handler(req:any,res:any){
   for(const c of contracts)for(const [label,point] of c.coordinatePoints)coordByLabel.set(label,point);
   const locations=[...new Set(contracts.flatMap(c=>[c.config.am.destination,c.config.pm.origin]).concat(candidates.flatMap(j=>[j.origin,j.destination])))];
   const routed=await routeMatrix(locations,{},Object.fromEntries(coordByLabel));
-  const travelMinutes=routed.travelMinutes;
+  const travelMinutes=routed.travelMinutes,travelDistanceKm=routed.travelDistanceKm;
   const plans:any[]=[];const claimedUnallocated=new Set<string>();
   for(const c of contracts){
    const ownReg=reg(c.config.vehicle);
@@ -101,7 +101,7 @@ export default async function handler(req:any,res:any){
     if(!assigned&&claimedUnallocated.has(j.id))return false;
     return true;
    });
-   const plan=buildSingleContractPilot({contract:c.config,availableJobs:available,travelMinutes});
+   const plan=buildSingleContractPilot({contract:c.config,availableJobs:available,travelMinutes,travelDistanceKm});
    for(const j of plan.selected){const original=available.find(x=>x.id===j.id);if(original&&!reg(String(original.currentVehicle||"")))claimedUnallocated.add(j.id);}
    plans.push({serviceCode:c.code,name:c.name,vehicle:c.config.vehicle,capacity:c.config.capacity,contract:c.config,candidateCount:available.length,plan});
   }
