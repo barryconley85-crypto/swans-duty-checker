@@ -1,6 +1,6 @@
 import { createClient } from "@supabase/supabase-js";
 
-const fields = ["service_code","contract_name","service_name","service_type","regular_driver","regular_vehicle","start_area","start_location","am_arrival_time","am_average_minutes","finish_area","finish_location","pm_finish_time","pm_average_minutes","operating_days","notes","active","protected"];
+const fields = ["service_code","contract_name","service_name","service_type","regular_driver","regular_vehicle","start_area","start_location","am_arrival_time","am_average_minutes","finish_area","finish_location","pm_finish_time","pm_average_minutes","operating_days","notes","active","protected","am_route","pm_route","am_route_distance_km","am_route_drive_minutes","am_route_planning_minutes","am_route_calculated_at","pm_route_distance_km","pm_route_drive_minutes","pm_route_planning_minutes","pm_route_calculated_at"];
 export default async function handler(req:any,res:any){
   try{
     const url=process.env.SUPABASE_URL,pub=process.env.SUPABASE_PUBLISHABLE_KEY,internal=process.env.DUTY_CHECKER_DB_KEY;
